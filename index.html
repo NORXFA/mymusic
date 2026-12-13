@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#121212" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="MyMusic" />
+  <title>MyMusic Offline</title>
+
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="apple-touch-icon" href="./icon-192.png" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="top-header">
+      <div class="header-row">
+        <div>
+          <h1 class="app-title">Thư viện của bạn</h1>
+          <p class="library-stats" id="library-stats">0 bài hát • 0 MB</p>
+        </div>
+        <div class="status-pill" id="network-status" title="Trạng thái offline">
+          <span class="status-dot"></span>
+          <span id="network-label">Offline Ready</span>
+        </div>
+      </div>
+
+      <!-- Search + Actions -->
+      <div class="search-wrap">
+        <svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M10.5 3a7.5 7.5 0 1 0 4.74 13.31l4.72 4.72 1.41-1.41-4.72-4.72A7.5 7.5 0 0 0 10.5 3zm0 2a5.5 5.5 0 1 1 0 11 5.5 5.5 0 0 1 0-11z"/>
+        </svg>
+        <input
+          type="search"
+          id="search-input"
+          class="search-input"
+          placeholder="Tìm bài hát hoặc nghệ sĩ..."
+          autocomplete="off"
+        />
+      </div>
+
+      <div class="action-bar">
+        <label for="file-input" class="btn-primary">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M11 11V4h2v7h7v2h-7v7h-2v-7H4v-2h7z"/>
+          </svg>
+          <span>Thêm nhạc</span>
+        </label>
+        <input
+          type="file"
+          id="file-input"
+          accept="audio/*,.mp3,.m4a,.wav,.aac,.flac,.ogg"
+          multiple
+          hidden
+        />
+
+        <div class="action-right">
+          <button type="button" class="btn-icon-pill" id="shuffle-btn" title="Phát ngẫu nhiên">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M17 3h4v4h-2V5.41l-4.29 4.3-1.42-1.42L17.59 4H17V3zM3 6h4.59l9.7 9.71-1.42 1.42L6.17 8H3V6zm14 10h.59l-3.3-3.29 1.42-1.42 4.29 4.3V14h2v4h-4v-2zM3 16h3.17l3.3-3.29 1.42 1.42L7 18H3v-2z"/>
+            </svg>
+          </button>
+          <button type="button" class="btn-play-all" id="play-all-btn" title="Phát tất cả">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M8 5.14v14l11-7-11-7z"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Track List -->
+    <main class="track-list-container" id="track-list-container">
+      <div class="empty-state" id="empty-state">
+        <div class="empty-icon">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z"/>
+          </svg>
+        </div>
+        <h2>Chưa có bài hát nào</h2>
+        <p>Nhấn <strong>Thêm nhạc</strong> để chọn file <code>.mp3</code> hoặc <code>.m4a</code> từ ứng dụng Tệp (Files) trên iPhone. Nhạc sẽ được lưu offline 100%.</p>
+      </div>
+      <ul class="track-list" id="track-list"></ul>
+    </main>
+
+    <!-- Mini Player -->
+    <div class="mini-player hidden" id="mini-player">
+      <div class="mini-progress-track">
+        <div class="mini-progress-fill" id="mini-progress-fill"></div>
+      </div>
+      <div class="mini-player-content" id="mini-player-open">
+        <img class="mini-cover" id="mini-cover" src="./icon-192.png" alt="Cover" />
+        <div class="mini-meta">
+          <div class="mini-title" id="mini-title">Chưa phát bài nào</div>
+          <div class="mini-artist" id="mini-artist">Chọn bài hát để bắt đầu</div>
+        </div>
+        <div class="mini-controls">
+          <button type="button" class="mini-btn" id="mini-play-btn" aria-label="Phát hoặc tạm dừng">
+            <svg class="icon-play" viewBox="0 0 24 24"><path d="M8 5.14v14l11-7-11-7z"/></svg>
+            <svg class="icon-pause hidden" viewBox="0 0 24 24"><path d="M6 5h4v14H6V5zm8 0h4v14h-4V5z"/></svg>
+          </button>
+          <button type="button" class="mini-btn" id="mini-next-btn" aria-label="Bài tiếp theo">
+            <svg viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zm10-12v12h2V6h-2z"/></svg>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Fullscreen Now Playing Modal -->
+  <section class="now-playing hidden" id="now-playing" aria-hidden="true">
+    <div class="np-header">
+      <button type="button" class="np-collapse-btn" id="np-collapse-btn" aria-label="Thu gọn">
+        <svg viewBox="0 0 24 24"><path d="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z"/></svg>
+      </button>
+      <span class="np-header-label">ĐANG PHÁT OFFLINE</span>
+      <button type="button" class="np-delete-btn" id="np-delete-btn" aria-label="Xóa bài hát hiện tại" title="Xóa khỏi thư viện">
+        <svg viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>
+      </button>
+    </div>
+
+    <div class="np-artwork-wrap">
+      <img class="np-artwork" id="np-artwork" src="./icon-512.png" alt="Album Art" />
+    </div>
+
+    <div class="np-info">
+      <h2 class="np-title" id="np-title">Tên bài hát</h2>
+      <p class="np-artist" id="np-artist">Nghệ sĩ</p>
+    </div>
+
+    <div class="np-progress-section">
+      <input
+        type="range"
+        id="np-seek"
+        class="np-seek"
+        min="0"
+        max="100"
+        value="0"
+        step="0.1"
+      />
+      <div class="np-time-row">
+        <span id="np-current-time">0:00</span>
+        <span id="np-duration">0:00</span>
+      </div>
+    </div>
+
+    <div class="np-controls">
+      <button type="button" class="np-sub-btn" id="np-shuffle-btn" aria-label="Ngẫu nhiên">
+        <svg viewBox="0 0 24 24"><path d="M17 3h4v4h-2V5.41l-4.29 4.3-1.42-1.42L17.59 4H17V3zM3 6h4.59l9.7 9.71-1.42 1.42L6.17 8H3V6zm14 10h.59l-3.3-3.29 1.42-1.42 4.29 4.3V14h2v4h-4v-2zM3 16h3.17l3.3-3.29 1.42 1.42L7 18H3v-2z"/></svg>
+      </button>
+
+      <button type="button" class="np-nav-btn" id="np-prev-btn" aria-label="Bài trước">
+        <svg viewBox="0 0 24 24"><path d="M6 6h2v12H6V6zm3.5 6l8.5 6V6l-8.5 6z"/></svg>
+      </button>
+
+      <button type="button" class="np-play-btn" id="np-play-btn" aria-label="Phát hoặc tạm dừng">
+        <svg class="icon-play" viewBox="0 0 24 24"><path d="M8 5.14v14l11-7-11-7z"/></svg>
+        <svg class="icon-pause hidden" viewBox="0 0 24 24"><path d="M6 5h4v14H6V5zm8 0h4v14h-4V5z"/></svg>
+      </button>
+
+      <button type="button" class="np-nav-btn" id="np-next-btn" aria-label="Bài tiếp theo">
+        <svg viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zm10-12v12h2V6h-2z"/></svg>
+      </button>
+
+      <button type="button" class="np-sub-btn" id="np-repeat-btn" aria-label="Lặp lại">
+        <svg viewBox="0 0 24 24"><path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z"/></svg>
+        <span class="repeat-one-badge hidden" id="repeat-one-badge">1</span>
+      </button>
+    </div>
+  </section>
+
+  <!-- Toast Notification -->
+  <div class="toast hidden" id="toast"></div>
+
+  <!-- Persistent Audio Element for iOS Background & Lock Screen -->
+  <audio id="audio-player" playsinline preload="auto"></audio>
+
+  <script src="./app.js"></script>
+</body>
+</html>
