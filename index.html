@@ -6,8 +6,8 @@
   <meta name="theme-color" content="#121212" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="apple-mobile-web-app-title" content="MyMusic" />
-  <title>MyMusic Offline</title>
+  <meta name="apple-mobile-web-app-title" content="NORXFA" />
+  <title>NORXFA Music</title>
 
   <link rel="manifest" href="./manifest.json" />
   <link rel="apple-touch-icon" href="./icon-192.png" />
@@ -22,9 +22,17 @@
           <h1 class="app-title">Thư viện của bạn</h1>
           <p class="library-stats" id="library-stats">0 bài hát • 0 MB</p>
         </div>
-        <div class="status-pill" id="network-status" title="Trạng thái offline">
-          <span class="status-dot"></span>
-          <span id="network-label">Offline Ready</span>
+        <div class="header-badges">
+          <button type="button" class="btn-wrapped" id="open-wrapped-btn" title="Thống kê nghe nhạc">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M5 9.2h3V19H5V9.2zM10.6 5h2.8v14h-2.8V5zm5.6 8H19v6h-2.8v-6z"/>
+            </svg>
+            <span>Wrapped</span>
+          </button>
+          <div class="status-pill" id="network-status" title="Trạng thái offline">
+            <span class="status-dot"></span>
+            <span id="network-label">Offline • v3</span>
+          </div>
         </div>
       </div>
 
@@ -47,12 +55,12 @@
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M11 11V4h2v7h7v2h-7v7h-2v-7H4v-2h7z"/>
           </svg>
-          <span>Thêm nhạc</span>
+          <span>Thêm nhạc / .lrc</span>
         </label>
         <input
           type="file"
           id="file-input"
-          accept="audio/*,.mp3,.m4a,.wav,.aac,.flac,.ogg"
+          accept="audio/*,.mp3,.m4a,.wav,.aac,.flac,.ogg,.lrc"
           multiple
           hidden
         />
@@ -76,12 +84,10 @@
     <main class="track-list-container" id="track-list-container">
       <div class="empty-state" id="empty-state">
         <div class="empty-icon">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z"/>
-          </svg>
+          <img src="./icon-192.png" alt="NORXFA" />
         </div>
         <h2>Chưa có bài hát nào</h2>
-        <p>Nhấn <strong>Thêm nhạc</strong> để chọn file <code>.mp3</code> hoặc <code>.m4a</code> từ ứng dụng Tệp (Files) trên iPhone. Nhạc sẽ được lưu offline 100%.</p>
+        <p>Nhấn <strong>Thêm nhạc / .lrc</strong> để chọn file <code>.mp3</code>, <code>.m4a</code>, <code>.flac</code> hoặc file lời <code>.lrc</code> từ ứng dụng Tệp (Files) trên iPhone.</p>
       </div>
       <ul class="track-list" id="track-list"></ul>
     </main>
@@ -117,13 +123,30 @@
         <svg viewBox="0 0 24 24"><path d="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z"/></svg>
       </button>
       <span class="np-header-label">ĐANG PHÁT OFFLINE</span>
-      <button type="button" class="np-delete-btn" id="np-delete-btn" aria-label="Xóa bài hát hiện tại" title="Xóa khỏi thư viện">
-        <svg viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>
-      </button>
+      <div class="np-header-actions">
+        <button type="button" class="np-lyrics-toggle" id="np-lyrics-toggle" title="Lời bài hát">
+          Lời
+        </button>
+        <button type="button" class="np-delete-btn" id="np-delete-btn" aria-label="Xóa bài hát hiện tại" title="Xóa khỏi thư viện">
+          <svg viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>
+        </button>
+      </div>
     </div>
 
-    <div class="np-artwork-wrap">
-      <img class="np-artwork" id="np-artwork" src="./icon-512.png" alt="Album Art" />
+    <!-- Center Stage: Artwork OR Synced Lyrics -->
+    <div class="np-stage">
+      <div class="np-artwork-wrap" id="np-artwork-wrap">
+        <img class="np-artwork" id="np-artwork" src="./icon-512.png" alt="Album Art" />
+      </div>
+
+      <div class="np-lyrics-wrap hidden" id="np-lyrics-wrap">
+        <div class="np-lyrics-scroll" id="np-lyrics-scroll"></div>
+        <div class="np-lyrics-empty hidden" id="np-lyrics-empty">
+          <p>Bài hát này chưa có lời đồng bộ.</p>
+          <label for="lrc-single-input" class="btn-lrc-attach">+ Nạp file .lrc cho bài này</label>
+          <input type="file" id="lrc-single-input" accept=".lrc,.txt" hidden />
+        </div>
+      </div>
     </div>
 
     <div class="np-info">
@@ -169,6 +192,43 @@
         <svg viewBox="0 0 24 24"><path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z"/></svg>
         <span class="repeat-one-badge hidden" id="repeat-one-badge">1</span>
       </button>
+    </div>
+  </section>
+
+  <!-- Mini Wrapped Stats Modal -->
+  <section class="wrapped-modal hidden" id="wrapped-modal" aria-hidden="true">
+    <div class="wrapped-header">
+      <h2>NORXFA Wrapped</h2>
+      <button type="button" class="wrapped-close-btn" id="close-wrapped-btn" aria-label="Đóng">✕</button>
+    </div>
+
+    <div class="wrapped-tabs" id="wrapped-tabs">
+      <button type="button" class="wrapped-tab active" data-range="week">Tuần này</button>
+      <button type="button" class="wrapped-tab" data-range="month">Tháng này</button>
+      <button type="button" class="wrapped-tab" data-range="all">Tất cả</button>
+    </div>
+
+    <div class="wrapped-kpis">
+      <div class="kpi-card">
+        <div class="kpi-val" id="kpi-plays">0</div>
+        <div class="kpi-label">Lượt nghe</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-val" id="kpi-minutes">0</div>
+        <div class="kpi-label">Phút nghe</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-val" id="kpi-unique">0</div>
+        <div class="kpi-label">Bài khác nhau</div>
+      </div>
+    </div>
+
+    <div class="wrapped-body">
+      <h3 class="wrapped-sec-title">Top bài hát nghe nhiều nhất</h3>
+      <ul class="wrapped-list" id="wrapped-top-tracks"></ul>
+
+      <h3 class="wrapped-sec-title">Top nghệ sĩ</h3>
+      <ul class="wrapped-list" id="wrapped-top-artists"></ul>
     </div>
   </section>
 

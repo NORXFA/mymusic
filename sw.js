@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mymusic-pwa-v2.1';
+const CACHE_NAME = 'norxfa-pwa-v3';
 const ASSETS = [
   './',
   './index.html',
@@ -36,8 +36,6 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
 
-  // Network-first when online so GitHub Pages updates apply immediately;
-  // instant cache fallback when offline / Airplane Mode.
   event.respondWith(
     fetch(req, { cache: 'no-cache' })
       .then((res) => {

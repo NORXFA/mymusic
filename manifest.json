@@ -1,7 +1,7 @@
 {
-  "name": "MyMusic Offline",
-  "short_name": "MyMusic",
-  "description": "Personal offline music player with lock screen controls",
+  "name": "NORXFA Music",
+  "short_name": "NORXFA",
+  "description": "Offline music player with synced lyrics, dynamic artwork, and Mini Wrapped",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

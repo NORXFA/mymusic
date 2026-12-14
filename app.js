@@ -2,16 +2,20 @@
 // 1. IndexedDB Storage Layer
 // ============================
 const DB_NAME = 'MyMusicOfflineDB';
-const DB_VERSION = 1;
-const STORE_NAME = 'tracks';
+const DB_VERSION = 2;
+const STORE_TRACKS = 'tracks';
+const STORE_PLAYS = 'plays';
 
 function openDB() {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, DB_VERSION);
     req.onupgradeneeded = (e) => {
       const db = e.target.result;
-      if (!db.objectStoreNames.contains(STORE_NAME)) {
-        db.createObjectStore(STORE_NAME, { keyPath: 'id', autoIncrement: true });
+      if (!db.objectStoreNames.contains(STORE_TRACKS)) {
+        db.createObjectStore(STORE_TRACKS, { keyPath: 'id', autoIncrement: true });
+      }
+      if (!db.objectStoreNames.contains(STORE_PLAYS)) {
+        db.createObjectStore(STORE_PLAYS, { keyPath: 'id', autoIncrement: true });
       }
     };
     req.onsuccess = () => resolve(req.result);
@@ -22,8 +26,8 @@ function openDB() {
 async function getAllTracks() {
   const db = await openDB();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE_NAME, 'readonly');
-    const req = tx.objectStore(STORE_NAME).getAll();
+    const tx = db.transaction(STORE_TRACKS, 'readonly');
+    const req = tx.objectStore(STORE_TRACKS).getAll();
     req.onsuccess = () => resolve(req.result || []);
     req.onerror = () => reject(req.error);
   });
@@ -32,8 +36,18 @@ async function getAllTracks() {
 async function addTrackToDB(track) {
   const db = await openDB();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE_NAME, 'readwrite');
-    const req = tx.objectStore(STORE_NAME).add(track);
+    const tx = db.transaction(STORE_TRACKS, 'readwrite');
+    const req = tx.objectStore(STORE_TRACKS).add(track);
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function putTrackToDB(track) {
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_TRACKS, 'readwrite');
+    const req = tx.objectStore(STORE_TRACKS).put(track);
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
   });
@@ -42,21 +56,47 @@ async function addTrackToDB(track) {
 async function deleteTrackFromDB(id) {
   const db = await openDB();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE_NAME, 'readwrite');
-    const req = tx.objectStore(STORE_NAME).delete(id);
+    const tx = db.transaction(STORE_TRACKS, 'readwrite');
+    const req = tx.objectStore(STORE_TRACKS).delete(id);
     req.onsuccess = () => resolve();
     req.onerror = () => reject(req.error);
   });
 }
 
+async function recordPlayEvent(track, seconds) {
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_PLAYS, 'readwrite');
+    const req = tx.objectStore(STORE_PLAYS).add({
+      trackId: track.id,
+      title: track.title,
+      artist: track.artist,
+      seconds: Math.round(seconds || track.duration || 180),
+      playedAt: Date.now()
+    });
+    req.onsuccess = () => resolve();
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function getAllPlays() {
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_PLAYS, 'readonly');
+    const req = tx.objectStore(STORE_PLAYS).getAll();
+    req.onsuccess = () => resolve(req.result || []);
+    req.onerror = () => reject(req.error);
+  });
+}
+
 // ============================
-// 2. Helpers & ID3v2 Parser
+// 2. Metadata Parsers (MP3 + M4A + FLAC)
 // ============================
 function inferMimeType(file) {
   if (file.type && file.type.startsWith('audio/')) {
     return file.type === 'audio/x-m4a' ? 'audio/mp4' : file.type;
   }
-  const ext = file.name.split('.').pop().toLowerCase();
+  const ext = (file.name || '').split('.').pop().toLowerCase();
   const map = {
     mp3: 'audio/mpeg',
     m4a: 'audio/mp4',
@@ -70,7 +110,7 @@ function inferMimeType(file) {
 }
 
 function parseFilenameMeta(filename) {
-  const clean = filename.replace(/\.[^/.]+$/, '').trim();
+  const clean = (filename || 'Unknown').replace(/\.[^/.]+$/, '').trim();
   const parts = clean.split(' - ');
   if (parts.length >= 2) {
     return {
@@ -79,6 +119,15 @@ function parseFilenameMeta(filename) {
     };
   }
   return { artist: 'Nhạc Offline', title: clean };
+}
+
+function blobToDataUrl(blob) {
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => resolve(null);
+    reader.readAsDataURL(blob);
+  });
 }
 
 function decodeTextFrame(bytes) {
@@ -94,13 +143,10 @@ function decodeTextFrame(bytes) {
   return '';
 }
 
-async function parseID3v2(file) {
-  const fallback = parseFilenameMeta(file.name);
-  const meta = { title: fallback.title, artist: fallback.artist, album: 'Thư viện Offline', coverDataUrl: null };
-
+async function parseID3v2(blob, meta) {
   try {
-    const head = new Uint8Array(await file.slice(0, 10).arrayBuffer());
-    if (head[0] !== 0x49 || head[1] !== 0x44 || head[2] !== 0x33) return meta;
+    const head = new Uint8Array(await blob.slice(0, 10).arrayBuffer());
+    if (head[0] !== 0x49 || head[1] !== 0x44 || head[2] !== 0x33) return false;
 
     const version = head[3];
     const tagSize =
@@ -109,8 +155,8 @@ async function parseID3v2(file) {
       ((head[8] & 0x7f) << 7) |
       (head[9] & 0x7f);
 
-    const readLimit = Math.min(tagSize + 10, 1024 * 1024 * 2);
-    const buf = new Uint8Array(await file.slice(10, readLimit).arrayBuffer());
+    const readLimit = Math.min(tagSize + 10, 1024 * 1024 * 3);
+    const buf = new Uint8Array(await blob.slice(10, readLimit).arrayBuffer());
     let offset = 0;
 
     while (offset + 10 < buf.length) {
@@ -141,6 +187,23 @@ async function parseID3v2(file) {
       } else if (frameId === 'TALB') {
         const val = decodeTextFrame(data);
         if (val) meta.album = val;
+      } else if (frameId === 'USLT' && !meta.lyricsText && data.length > 4) {
+        const enc = data[0];
+        let p = 4; // encoding + 3-byte lang
+        if (enc === 1 || enc === 2) {
+          while (p + 1 < data.length && !(data[p] === 0 && data[p + 1] === 0)) p += 2;
+          p += 2;
+        } else {
+          while (p < data.length && data[p] !== 0) p++;
+          p += 1;
+        }
+        if (p < data.length) {
+          const textBytes = new Uint8Array(1 + (data.length - p));
+          textBytes[0] = enc;
+          textBytes.set(data.slice(p), 1);
+          const lyr = decodeTextFrame(textBytes);
+          if (lyr) meta.lyricsText = lyr;
+        }
       } else if (frameId === 'APIC' && !meta.coverDataUrl) {
         let p = 1;
         while (p < data.length && data[p] !== 0) p++;
@@ -154,19 +217,169 @@ async function parseID3v2(file) {
           p += 1;
         }
         if (p < data.length) {
-          const imgBlob = new Blob([data.slice(p)], { type: mime });
-          meta.coverDataUrl = await new Promise((res) => {
-            const reader = new FileReader();
-            reader.onload = () => res(reader.result);
-            reader.onerror = () => res(null);
-            reader.readAsDataURL(imgBlob);
-          });
+          meta.coverDataUrl = await blobToDataUrl(new Blob([data.slice(p)], { type: mime }));
         }
       }
       offset += frameSize;
     }
-  } catch (_) {}
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
 
+async function parseM4A(blob, meta) {
+  try {
+    // M4A metadata (moov) can be at start or end of file; read up to 8MB slices if needed
+    const buf = new Uint8Array(await blob.arrayBuffer());
+    const view = new DataView(buf.buffer);
+
+    function readBoxType(pos) {
+      return String.fromCharCode(buf[pos], buf[pos + 1], buf[pos + 2], buf[pos + 3]);
+    }
+
+    async function walkBoxes(start, end) {
+      let pos = start;
+      while (pos + 8 <= end) {
+        let size = view.getUint32(pos);
+        const type = readBoxType(pos + 4);
+        let headerSize = 8;
+        if (size === 1 && pos + 16 <= end) {
+          size = Number(view.getBigUint64(pos + 8));
+          headerSize = 16;
+        } else if (size === 0) {
+          size = end - pos;
+        }
+        if (size < headerSize || pos + size > end) break;
+
+        const contentStart = pos + headerSize;
+        const contentEnd = pos + size;
+
+        if (type === 'moov' || type === 'udta' || type === 'ilst') {
+          await walkBoxes(contentStart, contentEnd);
+        } else if (type === 'meta') {
+          await walkBoxes(contentStart + 4, contentEnd); // skip 4-byte version/flags
+        } else if (
+          type === '\xa9nam' ||
+          type === '\xa9ART' ||
+          type === '\xa9alb' ||
+          type === '\xa9lyr' ||
+          type === 'covr'
+        ) {
+          // Find 'data' sub-box
+          let sub = contentStart;
+          while (sub + 16 <= contentEnd) {
+            const subSize = view.getUint32(sub);
+            const subType = readBoxType(sub + 4);
+            if (subSize < 16 || sub + subSize > contentEnd) break;
+            if (subType === 'data') {
+              const dataType = view.getUint32(sub + 8);
+              const payload = buf.slice(sub + 16, sub + subSize);
+              if (type === 'covr' && !meta.coverDataUrl) {
+                const imgMime = dataType === 14 ? 'image/png' : 'image/jpeg';
+                meta.coverDataUrl = await blobToDataUrl(new Blob([payload], { type: imgMime }));
+              } else if (type !== 'covr') {
+                const txt = new TextDecoder('utf-8').decode(payload).trim();
+                if (txt) {
+                  if (type === '\xa9nam') meta.title = txt;
+                  if (type === '\xa9ART') meta.artist = txt;
+                  if (type === '\xa9alb') meta.album = txt;
+                  if (type === '\xa9lyr') meta.lyricsText = txt;
+                }
+              }
+            }
+            sub += subSize;
+          }
+        }
+        pos += size;
+      }
+    }
+
+    await walkBoxes(0, buf.length);
+  } catch (_) {}
+}
+
+async function parseFLAC(blob, meta) {
+  try {
+    const head = new Uint8Array(await blob.slice(0, 4).arrayBuffer());
+    if (String.fromCharCode(...head) !== 'fLaC') return false;
+
+    const buf = new Uint8Array(await blob.slice(0, Math.min(blob.size, 4 * 1024 * 1024)).arrayBuffer());
+    const view = new DataView(buf.buffer);
+    let pos = 4;
+
+    while (pos + 4 <= buf.length) {
+      const headerByte = buf[pos];
+      const isLast = (headerByte & 0x80) !== 0;
+      const blockType = headerByte & 0x7f;
+      const blockLen = (buf[pos + 1] << 16) | (buf[pos + 2] << 8) | buf[pos + 3];
+      pos += 4;
+      if (pos + blockLen > buf.length) break;
+
+      if (blockType === 4) {
+        // VORBIS_COMMENT
+        let p = pos;
+        const vendorLen = view.getUint32(p, true);
+        p += 4 + vendorLen;
+        const count = view.getUint32(p, true);
+        p += 4;
+        for (let i = 0; i < count && p + 4 <= pos + blockLen; i++) {
+          const len = view.getUint32(p, true);
+          p += 4;
+          const entry = new TextDecoder('utf-8').decode(buf.slice(p, p + len));
+          p += len;
+          const eq = entry.indexOf('=');
+          if (eq > 0) {
+            const k = entry.slice(0, eq).toUpperCase();
+            const v = entry.slice(eq + 1).trim();
+            if (k === 'TITLE' && v) meta.title = v;
+            if (k === 'ARTIST' && v) meta.artist = v;
+            if (k === 'ALBUM' && v) meta.album = v;
+            if ((k === 'LYRICS' || k === 'UNSYNCEDLYRICS') && v) meta.lyricsText = v;
+          }
+        }
+      } else if (blockType === 6 && !meta.coverDataUrl) {
+        // PICTURE
+        let p = pos + 4; // skip picture type
+        const mimeLen = view.getUint32(p, true ? false : false);
+        p += 4;
+        const mime = new TextDecoder('ascii').decode(buf.slice(p, p + mimeLen)) || 'image/jpeg';
+        p += mimeLen;
+        const descLen = view.getUint32(p, false);
+        p += 4 + descLen + 16; // skip desc + width/height/depth/colors
+        const picLen = view.getUint32(p, false);
+        p += 4;
+        if (p + picLen <= pos + blockLen) {
+          meta.coverDataUrl = await blobToDataUrl(new Blob([buf.slice(p, p + picLen)], { type: mime }));
+        }
+      }
+
+      pos += blockLen;
+      if (isLast) break;
+    }
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+async function parseAudioMetadata(blob, filename) {
+  const fallback = parseFilenameMeta(filename);
+  const meta = {
+    title: fallback.title,
+    artist: fallback.artist,
+    album: 'Thư viện Offline',
+    coverDataUrl: null,
+    lyricsText: null
+  };
+
+  const hasId3 = await parseID3v2(blob, meta);
+  if (!hasId3) {
+    const isFlac = await parseFLAC(blob, meta);
+    if (!isFlac) {
+      await parseM4A(blob, meta);
+    }
+  }
   return meta;
 }
 
@@ -188,6 +401,81 @@ function getAudioDuration(blob) {
   });
 }
 
+// ============================
+// 3. LRC Lyrics & Dynamic Color
+// ============================
+function parseLyrics(raw) {
+  if (!raw) return [];
+  const lines = raw.split(/\r?\n/);
+  const timed = [];
+  const plain = [];
+  const timeRe = /\[(\d{1,3}):(\d{2})(?:\.(\d{1,3}))?\]/g;
+
+  for (const line of lines) {
+    const matches = [...line.matchAll(timeRe)];
+    const text = line.replace(timeRe, '').trim();
+    if (matches.length > 0) {
+      if (!text) continue;
+      for (const m of matches) {
+        const mins = parseInt(m[1], 10);
+        const secs = parseInt(m[2], 10);
+        const ms = m[3] ? parseInt(m[3].padEnd(3, '0'), 10) / 1000 : 0;
+        timed.push({ time: mins * 60 + secs + ms, text });
+      }
+    } else if (text && !/^\[[a-z]+:.*\]$/i.test(line.trim())) {
+      plain.push({ time: null, text });
+    }
+  }
+
+  if (timed.length > 0) {
+    timed.sort((a, b) => a.time - b.time);
+    return timed;
+  }
+  return plain;
+}
+
+function extractDominantColor(dataUrl) {
+  return new Promise((resolve) => {
+    if (!dataUrl) {
+      resolve('#222e36');
+      return;
+    }
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const canvas = document.createElement('canvas');
+        canvas.width = 24;
+        canvas.height = 24;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, 24, 24);
+        const data = ctx.getImageData(0, 0, 24, 24).data;
+        let r = 0, g = 0, b = 0, count = 0;
+        for (let i = 0; i < data.length; i += 4) {
+          const lum = data[i] * 0.299 + data[i + 1] * 0.587 + data[i + 2] * 0.114;
+          if (lum > 28 && lum < 225) {
+            r += data[i];
+            g += data[i + 1];
+            b += data[i + 2];
+            count++;
+          }
+        }
+        if (count === 0) {
+          resolve('#253038');
+          return;
+        }
+        r = Math.round((r / count) * 0.58);
+        g = Math.round((g / count) * 0.58);
+        b = Math.round((b / count) * 0.58);
+        resolve(`rgb(${r}, ${g}, ${b})`);
+      } catch (_) {
+        resolve('#222e36');
+      }
+    };
+    img.onerror = () => resolve('#222e36');
+    img.src = dataUrl;
+  });
+}
+
 function formatTime(sec) {
   if (!Number.isFinite(sec) || sec < 0) return '0:00';
   const m = Math.floor(sec / 60);
@@ -204,7 +492,7 @@ function showToast(msg) {
 }
 
 // ============================
-// 3. Player State & Elements
+// 4. Player State & Elements
 // ============================
 const audio = document.getElementById('audio-player');
 const trackListEl = document.getElementById('track-list');
@@ -212,6 +500,7 @@ const emptyStateEl = document.getElementById('empty-state');
 const libraryStatsEl = document.getElementById('library-stats');
 const searchInputEl = document.getElementById('search-input');
 const fileInputEl = document.getElementById('file-input');
+const lrcSingleInputEl = document.getElementById('lrc-single-input');
 
 const miniPlayerEl = document.getElementById('mini-player');
 const miniCoverEl = document.getElementById('mini-cover');
@@ -222,7 +511,13 @@ const miniPlayBtn = document.getElementById('mini-play-btn');
 const miniNextBtn = document.getElementById('mini-next-btn');
 
 const nowPlayingEl = document.getElementById('now-playing');
+const npArtworkWrapEl = document.getElementById('np-artwork-wrap');
 const npArtworkEl = document.getElementById('np-artwork');
+const npLyricsToggleBtn = document.getElementById('np-lyrics-toggle');
+const npLyricsWrapEl = document.getElementById('np-lyrics-wrap');
+const npLyricsScrollEl = document.getElementById('np-lyrics-scroll');
+const npLyricsEmptyEl = document.getElementById('np-lyrics-empty');
+
 const npTitleEl = document.getElementById('np-title');
 const npArtistEl = document.getElementById('np-artist');
 const npSeekEl = document.getElementById('np-seek');
@@ -237,18 +532,30 @@ const repeatOneBadge = document.getElementById('repeat-one-badge');
 const shuffleBtn = document.getElementById('shuffle-btn');
 const playAllBtn = document.getElementById('play-all-btn');
 
+const wrappedModalEl = document.getElementById('wrapped-modal');
+const openWrappedBtn = document.getElementById('open-wrapped-btn');
+const closeWrappedBtn = document.getElementById('close-wrapped-btn');
+
 let tracks = [];
 let currentIndex = -1;
 let currentObjectUrl = null;
 let isShuffle = localStorage.getItem('mymusic_shuffle') === 'true';
-let repeatMode = localStorage.getItem('mymusic_repeat') || 'all'; // 'off' | 'all' | 'one'
+let repeatMode = localStorage.getItem('mymusic_repeat') || 'all';
 let shuffleBag = [];
 let playHistory = [];
 let isSeeking = false;
 let isTogglingPlay = false;
 
+let showLyricsView = false;
+let currentParsedLyrics = [];
+let lastActiveLyricIdx = -1;
+let hasCountedCurrentPlay = false;
+let listenAccumSeconds = 0;
+let lastTimeUpdateStamp = 0;
+let wrappedRange = 'week';
+
 // ============================
-// 4. UI Rendering (Zero-jank)
+// 5. UI Rendering
 // ============================
 function renderLibrary() {
   const q = searchInputEl.value.trim().toLowerCase();
@@ -293,6 +600,12 @@ function renderLibrary() {
     const sub = document.createElement('div');
     sub.className = 'track-sub';
     sub.textContent = `${track.artist} • ${formatTime(track.duration)}`;
+    if (track.lyricsText) {
+      const badge = document.createElement('span');
+      badge.className = 'track-lrc-badge';
+      badge.textContent = 'LRC';
+      sub.appendChild(badge);
+    }
 
     info.appendChild(title);
     info.appendChild(sub);
@@ -325,8 +638,7 @@ function renderLibrary() {
 
 function updateActiveTrackHighlight() {
   const currentTrackId = currentIndex >= 0 && tracks[currentIndex] ? String(tracks[currentIndex].id) : null;
-  const items = trackListEl.querySelectorAll('.track-item');
-  items.forEach((li) => {
+  trackListEl.querySelectorAll('.track-item').forEach((li) => {
     li.classList.toggle('is-active', li.dataset.trackId === currentTrackId);
   });
 }
@@ -339,7 +651,66 @@ function updatePlayPauseIcons() {
   });
 }
 
-function updateNowPlayingUI(track) {
+function renderLyricsForTrack(track) {
+  currentParsedLyrics = parseLyrics(track.lyricsText);
+  lastActiveLyricIdx = -1;
+  npLyricsScrollEl.innerHTML = '';
+
+  if (currentParsedLyrics.length === 0) {
+    npLyricsScrollEl.classList.add('hidden');
+    npLyricsEmptyEl.classList.remove('hidden');
+    return;
+  }
+
+  npLyricsEmptyEl.classList.add('hidden');
+  npLyricsScrollEl.classList.remove('hidden');
+
+  const frag = document.createDocumentFragment();
+  currentParsedLyrics.forEach((line, idx) => {
+    const p = document.createElement('div');
+    p.className = 'lyric-line';
+    p.dataset.idx = String(idx);
+    p.textContent = line.text;
+    if (line.time !== null) {
+      p.addEventListener('click', () => {
+        if (Number.isFinite(audio.duration)) {
+          audio.currentTime = Math.min(line.time, audio.duration);
+          syncMediaPositionState();
+        }
+      });
+    }
+    frag.appendChild(p);
+  });
+  npLyricsScrollEl.appendChild(frag);
+}
+
+function syncLyricsScroll(currentTime) {
+  if (!showLyricsView || currentParsedLyrics.length === 0) return;
+  if (currentParsedLyrics[0].time === null) return;
+
+  let activeIdx = -1;
+  for (let i = 0; i < currentParsedLyrics.length; i++) {
+    if (currentParsedLyrics[i].time <= currentTime + 0.15) {
+      activeIdx = i;
+    } else {
+      break;
+    }
+  }
+
+  if (activeIdx !== lastActiveLyricIdx) {
+    lastActiveLyricIdx = activeIdx;
+    const nodes = npLyricsScrollEl.querySelectorAll('.lyric-line');
+    nodes.forEach((n, idx) => {
+      const isCur = idx === activeIdx;
+      n.classList.toggle('is-current', isCur);
+      if (isCur) {
+        n.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    });
+  }
+}
+
+async function updateNowPlayingUI(track) {
   const cover = track.coverDataUrl || './icon-512.png';
   miniPlayerEl.classList.remove('hidden');
   miniCoverEl.src = track.coverDataUrl || './icon-192.png';
@@ -350,6 +721,11 @@ function updateNowPlayingUI(track) {
   npTitleEl.textContent = track.title;
   npArtistEl.textContent = track.artist;
   npDurationEl.textContent = formatTime(track.duration);
+
+  renderLyricsForTrack(track);
+
+  const glow = await extractDominantColor(track.coverDataUrl);
+  nowPlayingEl.style.setProperty('--np-glow', glow);
 }
 
 function updateModeButtons() {
@@ -360,7 +736,7 @@ function updateModeButtons() {
 }
 
 // ============================
-// 5. Shuffle Queue & Playback
+// 6. Playback, Shuffle & Media Session
 // ============================
 function refillShuffleBag(excludeIndex = -1) {
   const pool = [];
@@ -389,12 +765,11 @@ function createTrackObjectUrl(track) {
 
 function updateMediaSession(track) {
   if (!('mediaSession' in navigator)) return;
-
   const artSrc = track.coverDataUrl || new URL('./icon-512.png', location.href).href;
   navigator.mediaSession.metadata = new MediaMetadata({
     title: track.title,
     artist: track.artist,
-    album: track.album || 'MyMusic Offline',
+    album: track.album || 'NORXFA Music',
     artwork: [{ src: artSrc, sizes: '512x512', type: 'image/png' }]
   });
 }
@@ -402,7 +777,6 @@ function updateMediaSession(track) {
 function syncMediaPositionState() {
   if (!('mediaSession' in navigator) || !navigator.mediaSession.setPositionState) return;
   if (!Number.isFinite(audio.duration) || audio.duration <= 0) return;
-
   try {
     navigator.mediaSession.setPositionState({
       duration: audio.duration,
@@ -416,7 +790,6 @@ async function safeResumeAudio() {
   if (currentIndex < 0 || !tracks[currentIndex]) return;
   const track = tracks[currentIndex];
 
-  // If iOS Safari unloaded the blob buffer while paused, rebind & restore position
   if (audio.error || audio.readyState === 0 || !audio.src) {
     const resumeAt = Number.isFinite(audio.currentTime) ? audio.currentTime : 0;
     audio.src = createTrackObjectUrl(track);
@@ -445,8 +818,11 @@ async function playTrack(index, recordHistory = true) {
   }
 
   currentIndex = index;
-  const track = tracks[currentIndex];
+  hasCountedCurrentPlay = false;
+  listenAccumSeconds = 0;
+  lastTimeUpdateStamp = 0;
 
+  const track = tracks[currentIndex];
   audio.src = createTrackObjectUrl(track);
   updateNowPlayingUI(track);
   updateMediaSession(track);
@@ -495,6 +871,8 @@ async function togglePlayPause() {
 function playNext(auto = false) {
   if (tracks.length === 0) return;
   if (auto && repeatMode === 'one') {
+    hasCountedCurrentPlay = false;
+    listenAccumSeconds = 0;
     audio.currentTime = 0;
     audio.play().catch(() => {});
     return;
@@ -581,46 +959,103 @@ function setupMediaSessionHandlers() {
 }
 
 // ============================
-// 6. File Import & Deletion
+// 7. File Import (Audio + .lrc) & Deletion
 // ============================
 fileInputEl.addEventListener('change', async (e) => {
   const files = Array.from(e.target.files || []);
   if (files.length === 0) return;
 
-  showToast(`Đang nhập ${files.length} bài hát...`);
-  let addedCount = 0;
+  const audioFiles = [];
+  const lrcFiles = [];
 
-  for (const file of files) {
+  files.forEach((f) => {
+    if (f.name.toLowerCase().endsWith('.lrc')) {
+      lrcFiles.push(f);
+    } else {
+      audioFiles.push(f);
+    }
+  });
+
+  showToast(`Đang nhập ${files.length} tệp...`);
+  let addedAudio = 0;
+  let matchedLrc = 0;
+
+  // Map LRC files by base filename
+  const lrcMap = new Map();
+  for (const lf of lrcFiles) {
+    const base = lf.name.replace(/\.[^/.]+$/, '').trim().toLowerCase();
+    lrcMap.set(base, await lf.text());
+  }
+
+  for (const file of audioFiles) {
     try {
       const mimeType = inferMimeType(file);
       const blob = new Blob([await file.arrayBuffer()], { type: mimeType });
       const [meta, duration] = await Promise.all([
-        parseID3v2(file),
+        parseAudioMetadata(blob, file.name),
         getAudioDuration(blob)
       ]);
+
+      const base = file.name.replace(/\.[^/.]+$/, '').trim().toLowerCase();
+      const matchedLyrics = lrcMap.get(base) || meta.lyricsText || null;
 
       await addTrackToDB({
         title: meta.title,
         artist: meta.artist,
         album: meta.album,
         coverDataUrl: meta.coverDataUrl,
+        lyricsText: matchedLyrics,
+        fileName: file.name,
         duration,
         mimeType,
         size: file.size,
         addedAt: Date.now(),
+        metaV3: true,
         blob
       });
-      addedCount++;
+      addedAudio++;
     } catch (err) {
       console.error('Failed to import file:', file.name, err);
     }
   }
 
-  fileInputEl.value = '';
+  // Match remaining .lrc files to existing library tracks
   tracks = await getAllTracks();
+  if (lrcMap.size > 0) {
+    for (const track of tracks) {
+      const baseTitle = `${track.artist} - ${track.title}`.toLowerCase();
+      const baseFile = (track.fileName || '').replace(/\.[^/.]+$/, '').trim().toLowerCase();
+      const found = lrcMap.get(baseFile) || lrcMap.get(baseTitle) || lrcMap.get(track.title.toLowerCase());
+      if (found && track.lyricsText !== found) {
+        track.lyricsText = found;
+        await putTrackToDB(track);
+        matchedLrc++;
+      }
+    }
+    tracks = await getAllTracks();
+  }
+
+  fileInputEl.value = '';
   if (isShuffle) refillShuffleBag(currentIndex);
   renderLibrary();
-  showToast(`Đã lưu ${addedCount} bài hát offline`);
+
+  if (currentIndex >= 0 && tracks[currentIndex]) {
+    renderLyricsForTrack(tracks[currentIndex]);
+  }
+  showToast(`Đã thêm ${addedAudio} bài${matchedLrc ? ` • ${matchedLrc} lời .lrc` : ''}`);
+});
+
+lrcSingleInputEl.addEventListener('change', async (e) => {
+  const file = (e.target.files || [])[0];
+  if (!file || currentIndex < 0 || !tracks[currentIndex]) return;
+  const text = await file.text();
+  const track = tracks[currentIndex];
+  track.lyricsText = text;
+  await putTrackToDB(track);
+  renderLyricsForTrack(track);
+  renderLibrary();
+  lrcSingleInputEl.value = '';
+  showToast('Đã nạp lời bài hát');
 });
 
 async function handleDeleteTrack(id) {
@@ -651,7 +1086,100 @@ async function handleDeleteTrack(id) {
 }
 
 // ============================
-// 7. Events & Initialization
+// 8. Mini Wrapped Statistics
+// ============================
+async function renderWrapped() {
+  const plays = await getAllPlays();
+  const now = Date.now();
+  const cutoff =
+    wrappedRange === 'week'
+      ? now - 7 * 86400 * 1000
+      : wrappedRange === 'month'
+      ? now - 30 * 86400 * 1000
+      : 0;
+
+  const filtered = plays.filter((p) => p.playedAt >= cutoff);
+
+  const trackMap = new Map();
+  const artistMap = new Map();
+  let totalSec = 0;
+
+  for (const p of filtered) {
+    totalSec += p.seconds || 0;
+    const tKey = `${p.title}|||${p.artist}`;
+    const existingTrack = tracks.find((t) => t.id === p.trackId);
+    if (!trackMap.has(tKey)) {
+      trackMap.set(tKey, {
+        trackId: p.trackId,
+        title: p.title,
+        artist: p.artist,
+        coverDataUrl: existingTrack ? existingTrack.coverDataUrl : null,
+        count: 0
+      });
+    }
+    trackMap.get(tKey).count++;
+
+    const aKey = p.artist || 'Nhạc Offline';
+    artistMap.set(aKey, (artistMap.get(aKey) || 0) + 1);
+  }
+
+  document.getElementById('kpi-plays').textContent = String(filtered.length);
+  document.getElementById('kpi-minutes').textContent = String(Math.round(totalSec / 60));
+  document.getElementById('kpi-unique').textContent = String(trackMap.size);
+
+  const topTracks = [...trackMap.values()].sort((a, b) => b.count - a.count).slice(0, 10);
+  const topTracksEl = document.getElementById('wrapped-top-tracks');
+  topTracksEl.innerHTML = topTracks.length
+    ? ''
+    : '<li class="wrapped-row"><div class="wrapped-row-sub">Chưa có dữ liệu nghe trong khoảng thời gian này.</div></li>';
+
+  topTracks.forEach((item, idx) => {
+    const li = document.createElement('li');
+    li.className = 'wrapped-row';
+    li.innerHTML = `
+      <span class="wrapped-rank">${idx + 1}</span>
+      <img src="${item.coverDataUrl || './icon-192.png'}" alt="" />
+      <div class="wrapped-row-info">
+        <div class="wrapped-row-title"></div>
+        <div class="wrapped-row-sub"></div>
+      </div>
+      <span class="wrapped-count">${item.count} lượt</span>
+    `;
+    li.querySelector('.wrapped-row-title').textContent = item.title;
+    li.querySelector('.wrapped-row-sub').textContent = item.artist;
+    li.addEventListener('click', () => {
+      const tIdx = tracks.findIndex((t) => t.id === item.trackId);
+      if (tIdx !== -1) {
+        wrappedModalEl.classList.add('hidden');
+        playTrack(tIdx);
+      }
+    });
+    topTracksEl.appendChild(li);
+  });
+
+  const topArtists = [...artistMap.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5);
+  const topArtistsEl = document.getElementById('wrapped-top-artists');
+  topArtistsEl.innerHTML = topArtists.length
+    ? ''
+    : '<li class="wrapped-row"><div class="wrapped-row-sub">Nghe thêm vài bài để xem nghệ sĩ yêu thích nhé.</div></li>';
+
+  topArtists.forEach(([artist, count], idx) => {
+    const li = document.createElement('li');
+    li.className = 'wrapped-row';
+    li.innerHTML = `
+      <span class="wrapped-rank">${idx + 1}</span>
+      <div class="wrapped-row-info">
+        <div class="wrapped-row-title"></div>
+      </div>
+      <span class="wrapped-count">${count} lượt</span>
+    `;
+    li.querySelector('.wrapped-row-title').textContent = artist;
+    topArtistsEl.appendChild(li);
+  });
+}
+
+// ============================
+// 9. Events & Initialization
 // ============================
 audio.addEventListener('play', () => {
   updatePlayPauseIcons();
@@ -678,6 +1206,21 @@ audio.addEventListener('timeupdate', () => {
     npSeekEl.value = pct;
     npCurrentTimeEl.textContent = formatTime(audio.currentTime);
     npDurationEl.textContent = formatTime(audio.duration);
+  }
+
+  syncLyricsScroll(audio.currentTime);
+
+  // Track play count after 10s of active listening
+  const now = Date.now();
+  if (!audio.paused && lastTimeUpdateStamp > 0) {
+    const dt = (now - lastTimeUpdateStamp) / 1000;
+    if (dt > 0 && dt < 2.5) listenAccumSeconds += dt;
+  }
+  lastTimeUpdateStamp = now;
+
+  if (!hasCountedCurrentPlay && listenAccumSeconds >= 10 && currentIndex >= 0 && tracks[currentIndex]) {
+    hasCountedCurrentPlay = true;
+    recordPlayEvent(tracks[currentIndex], tracks[currentIndex].duration || 180).catch(() => {});
   }
 });
 
@@ -715,6 +1258,17 @@ document.getElementById('mini-player-open').addEventListener('click', () => {
 document.getElementById('np-collapse-btn').addEventListener('click', () => {
   nowPlayingEl.classList.add('hidden');
   nowPlayingEl.setAttribute('aria-hidden', 'true');
+});
+
+npLyricsToggleBtn.addEventListener('click', () => {
+  showLyricsView = !showLyricsView;
+  npLyricsToggleBtn.classList.toggle('active', showLyricsView);
+  npArtworkWrapEl.classList.toggle('hidden', showLyricsView);
+  npLyricsWrapEl.classList.toggle('hidden', !showLyricsView);
+  if (showLyricsView) {
+    lastActiveLyricIdx = -1;
+    syncLyricsScroll(audio.currentTime || 0);
+  }
 });
 
 document.getElementById('np-delete-btn').addEventListener('click', () => {
@@ -766,20 +1320,60 @@ playAllBtn.addEventListener('click', () => {
 
 searchInputEl.addEventListener('input', renderLibrary);
 
+openWrappedBtn.addEventListener('click', () => {
+  wrappedModalEl.classList.remove('hidden');
+  wrappedModalEl.setAttribute('aria-hidden', 'false');
+  renderWrapped();
+});
+
+closeWrappedBtn.addEventListener('click', () => {
+  wrappedModalEl.classList.add('hidden');
+  wrappedModalEl.setAttribute('aria-hidden', 'true');
+});
+
+document.getElementById('wrapped-tabs').addEventListener('click', (e) => {
+  const btn = e.target.closest('.wrapped-tab');
+  if (!btn) return;
+  wrappedRange = btn.dataset.range;
+  document.querySelectorAll('.wrapped-tab').forEach((b) => b.classList.toggle('active', b === btn));
+  renderWrapped();
+});
+
 function updateNetworkBadge() {
   const pill = document.getElementById('network-status');
   const label = document.getElementById('network-label');
   if (navigator.onLine) {
     pill.classList.remove('is-offline');
-    label.textContent = 'Offline • v2.1';
+    label.textContent = 'Offline • v3';
   } else {
     pill.classList.add('is-offline');
-    label.textContent = 'Offline • v2.1';
+    label.textContent = 'Offline • v3';
   }
 }
 
 window.addEventListener('online', updateNetworkBadge);
 window.addEventListener('offline', updateNetworkBadge);
+
+async function upgradeOldTracksMetadata() {
+  let updated = false;
+  for (const track of tracks) {
+    if (!track.metaV3 && track.blob) {
+      const blob = track.blob instanceof Blob ? track.blob : new Blob([track.blob], { type: track.mimeType || 'audio/mpeg' });
+      const parsed = await parseAudioMetadata(blob, track.fileName || `${track.artist} - ${track.title}`);
+      if (parsed.coverDataUrl && !track.coverDataUrl) track.coverDataUrl = parsed.coverDataUrl;
+      if (parsed.lyricsText && !track.lyricsText) track.lyricsText = parsed.lyricsText;
+      if (parsed.title && track.title === 'Unknown') track.title = parsed.title;
+      if (parsed.artist && track.artist === 'Nhạc Offline') track.artist = parsed.artist;
+      track.metaV3 = true;
+      await putTrackToDB(track);
+      updated = true;
+    }
+  }
+  if (updated) {
+    tracks = await getAllTracks();
+    renderLibrary();
+  }
+}
 
 async function init() {
   if ('serviceWorker' in navigator) {
@@ -802,6 +1396,8 @@ async function init() {
   tracks = await getAllTracks();
   if (isShuffle) refillShuffleBag();
   renderLibrary();
+
+  upgradeOldTracksMetadata().catch(() => {});
 }
 
 init();
