@@ -16,7 +16,7 @@
 <body>
   <div class="app-shell">
     <!-- Top Header -->
-    <header class="top-header">
+    <header class="top-header" id="top-header">
       <div class="header-row">
         <div class="brand-left">
           <img class="brand-avatar" src="./icon-192.png" alt="NORXFA" />
@@ -34,12 +34,12 @@
           </button>
           <div class="status-pill" id="network-status" title="Trạng thái offline">
             <span class="status-dot"></span>
-            <span id="network-label">v3.1</span>
+            <span id="network-label">v4</span>
           </div>
         </div>
       </div>
 
-      <!-- Smart Install Banner (hidden when already installed on Home Screen) -->
+      <!-- Smart Install Banner (hidden when already installed) -->
       <div class="install-banner hidden" id="install-banner">
         <div class="install-banner-text">
           <strong>Cài NORXFA ra Màn hình chính</strong>
@@ -49,34 +49,44 @@
         <button type="button" class="btn-install-close" id="btn-install-close" aria-label="Ẩn">✕</button>
       </div>
 
-      <!-- Search + Actions -->
-      <div class="search-wrap">
-        <svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M10.5 3a7.5 7.5 0 1 0 4.74 13.31l4.72 4.72 1.41-1.41-4.72-4.72A7.5 7.5 0 0 0 10.5 3zm0 2a5.5 5.5 0 1 1 0 11 5.5 5.5 0 0 1 0-11z"/>
-        </svg>
-        <input
-          type="search"
-          id="search-input"
-          class="search-input"
-          placeholder="Tìm bài hát hoặc nghệ sĩ..."
-          autocomplete="off"
-        />
+      <!-- Collapsible Search + Controls -->
+      <div class="header-collapsible" id="header-collapsible">
+        <div class="search-wrap">
+          <svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M10.5 3a7.5 7.5 0 1 0 4.74 13.31l4.72 4.72 1.41-1.41-4.72-4.72A7.5 7.5 0 0 0 10.5 3zm0 2a5.5 5.5 0 1 1 0 11 5.5 5.5 0 0 1 0-11z"/>
+          </svg>
+          <input
+            type="search"
+            id="search-input"
+            class="search-input"
+            placeholder="Tìm bài hát hoặc nghệ sĩ..."
+            autocomplete="off"
+          />
+        </div>
       </div>
 
       <div class="action-bar">
-        <label for="file-input" class="btn-primary">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M11 11V4h2v7h7v2h-7v7h-2v-7H4v-2h7z"/>
-          </svg>
-          <span>Thêm nhạc / .lrc</span>
-        </label>
-        <input
-          type="file"
-          id="file-input"
-          accept="audio/*,.mp3,.m4a,.wav,.aac,.flac,.ogg,.lrc"
-          multiple
-          hidden
-        />
+        <div class="action-left">
+          <label for="file-input" class="btn-primary">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M11 11V4h2v7h7v2h-7v7h-2v-7H4v-2h7z"/>
+            </svg>
+            <span>Thêm nhạc</span>
+          </label>
+          <input
+            type="file"
+            id="file-input"
+            accept="audio/*,.mp3,.m4a,.wav,.aac,.flac,.ogg,.lrc"
+            multiple
+            hidden
+          />
+          <button type="button" class="btn-fav-filter" id="fav-filter-btn" title="Lọc bài yêu thích">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/>
+            </svg>
+            <span>Yêu thích</span>
+          </button>
+        </div>
 
         <div class="action-right">
           <button type="button" class="btn-icon-pill" id="shuffle-btn" title="Phát ngẫu nhiên">
@@ -85,8 +95,8 @@
             </svg>
           </button>
           <button type="button" class="btn-play-all" id="play-all-btn" title="Phát tất cả">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M8 5.14v14l11-7-11-7z"/>
+            <svg class="play-triangle" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M7.5 5.25v13.5L19 12 7.5 5.25z"/>
             </svg>
           </button>
         </div>
@@ -95,7 +105,6 @@
 
     <!-- Track List -->
     <main class="track-list-container" id="track-list-container">
-      <!-- Quick Grid (Spotify-style 2-col cards) -->
       <section class="quick-grid hidden" id="quick-grid"></section>
 
       <div class="empty-state" id="empty-state">
@@ -103,12 +112,12 @@
           <img src="./icon-192.png" alt="NORXFA" />
         </div>
         <h2>Chưa có bài hát nào</h2>
-        <p>Nhấn <strong>Thêm nhạc / .lrc</strong> để chọn file <code>.mp3</code>, <code>.m4a</code>, <code>.flac</code> hoặc file lời <code>.lrc</code> từ ứng dụng Tệp (Files) trên iPhone.</p>
+        <p>Nhấn <strong>Thêm nhạc</strong> để chọn file <code>.mp3</code>, <code>.m4a</code>, <code>.flac</code> hoặc lời <code>.lrc</code> từ ứng dụng Tệp (Files) trên iPhone.</p>
       </div>
       <ul class="track-list" id="track-list"></ul>
     </main>
 
-    <!-- Frosted Glass Mini Player -->
+    <!-- Floating Frosted Mini Player -->
     <div class="mini-player hidden" id="mini-player">
       <div class="mini-progress-track">
         <div class="mini-progress-fill" id="mini-progress-fill"></div>
@@ -120,9 +129,9 @@
           <div class="mini-artist" id="mini-artist">Chọn bài hát để bắt đầu</div>
         </div>
         <div class="mini-controls">
-          <button type="button" class="mini-btn" id="mini-play-btn" aria-label="Phát hoặc tạm dừng">
-            <svg class="icon-play" viewBox="0 0 24 24"><path d="M8 5.14v14l11-7-11-7z"/></svg>
-            <svg class="icon-pause hidden" viewBox="0 0 24 24"><path d="M6 5h4v14H6V5zm8 0h4v14h-4V5z"/></svg>
+          <button type="button" class="mini-play-btn" id="mini-play-btn" aria-label="Phát hoặc tạm dừng">
+            <svg class="icon-play play-triangle" viewBox="0 0 24 24"><path d="M7.5 5.25v13.5L19 12 7.5 5.25z"/></svg>
+            <svg class="icon-pause hidden" viewBox="0 0 24 24"><path d="M6.5 5h3.5v14H6.5V5zm7.5 0h3.5v14H14V5z"/></svg>
           </button>
           <button type="button" class="mini-btn" id="mini-next-btn" aria-label="Bài tiếp theo">
             <svg viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zm10-12v12h2V6h-2z"/></svg>
@@ -132,84 +141,124 @@
     </div>
   </div>
 
-  <!-- Fullscreen Now Playing Modal -->
+  <!-- Fullscreen Now Playing Modal with Aurora Background -->
   <section class="now-playing hidden is-paused" id="now-playing" aria-hidden="true">
-    <div class="np-drag-handle"></div>
-    <div class="np-header">
-      <button type="button" class="np-collapse-btn" id="np-collapse-btn" aria-label="Thu gọn">
-        <svg viewBox="0 0 24 24"><path d="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z"/></svg>
-      </button>
-      <span class="np-header-label">NORXFA OFFLINE</span>
-      <div class="np-header-actions">
-        <button type="button" class="np-lyrics-toggle" id="np-lyrics-toggle" title="Lời bài hát">
-          Lời
-        </button>
-        <button type="button" class="np-delete-btn" id="np-delete-btn" aria-label="Xóa bài hát hiện tại" title="Xóa khỏi thư viện">
-          <svg viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>
-        </button>
-      </div>
+    <div class="aurora-bg" aria-hidden="true">
+      <div class="aurora-blob blob-1"></div>
+      <div class="aurora-blob blob-2"></div>
+      <div class="aurora-blob blob-3"></div>
     </div>
 
-    <div class="np-stage">
-      <div class="np-artwork-wrap" id="np-artwork-wrap">
-        <img class="np-artwork" id="np-artwork" src="./icon-512.png" alt="Album Art" />
-      </div>
-
-      <div class="np-lyrics-wrap hidden" id="np-lyrics-wrap">
-        <div class="np-lyrics-scroll" id="np-lyrics-scroll"></div>
-        <div class="np-lyrics-empty hidden" id="np-lyrics-empty">
-          <p>Bài hát này chưa có lời đồng bộ.</p>
-          <label for="lrc-single-input" class="btn-lrc-attach">+ Nạp file .lrc cho bài này</label>
-          <input type="file" id="lrc-single-input" accept=".lrc,.txt" hidden />
+    <div class="np-foreground">
+      <div class="np-drag-handle"></div>
+      <div class="np-header">
+        <button type="button" class="np-collapse-btn" id="np-collapse-btn" aria-label="Thu gọn">
+          <svg viewBox="0 0 24 24"><path d="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z"/></svg>
+        </button>
+        <span class="np-header-label">NORXFA OFFLINE</span>
+        <div class="np-header-actions">
+          <button type="button" class="np-pill-btn" id="np-sleep-btn" title="Hẹn giờ tắt nhạc">
+            <svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9c0-.46-.04-.92-.1-1.36a5.389 5.389 0 0 1-4.4 2.26 5.403 5.403 0 0 1-3.14-9.8c-.44-.06-.9-.1-1.36-.1z"/></svg>
+            <span id="sleep-badge" class="hidden"></span>
+          </button>
+          <button type="button" class="np-pill-btn" id="np-vinyl-btn" title="Chế độ đĩa than">
+            Đĩa
+          </button>
+          <button type="button" class="np-pill-btn" id="np-lyrics-toggle" title="Lời bài hát">
+            Lời
+          </button>
         </div>
       </div>
-    </div>
 
-    <div class="np-info">
-      <h2 class="np-title" id="np-title">Tên bài hát</h2>
-      <p class="np-artist" id="np-artist">Nghệ sĩ</p>
-    </div>
+      <div class="np-stage">
+        <div class="np-artwork-wrap" id="np-artwork-wrap">
+          <div class="np-art-frame" id="np-art-frame">
+            <img class="np-artwork" id="np-artwork" src="./icon-512.png" alt="Album Art" />
+            <div class="vinyl-hole" aria-hidden="true"></div>
+          </div>
+        </div>
 
-    <div class="np-progress-section">
-      <input
-        type="range"
-        id="np-seek"
-        class="np-seek"
-        min="0"
-        max="100"
-        value="0"
-        step="0.1"
-      />
-      <div class="np-time-row">
-        <span id="np-current-time">0:00</span>
-        <span id="np-duration">0:00</span>
+        <div class="np-lyrics-wrap hidden" id="np-lyrics-wrap">
+          <div class="np-lyrics-scroll" id="np-lyrics-scroll"></div>
+          <div class="np-lyrics-empty hidden" id="np-lyrics-empty">
+            <p>Bài hát này chưa có lời đồng bộ.</p>
+            <label for="lrc-single-input" class="btn-lrc-attach">+ Nạp file .lrc cho bài này</label>
+            <input type="file" id="lrc-single-input" accept=".lrc,.txt" hidden />
+          </div>
+        </div>
+      </div>
+
+      <div class="np-info-row">
+        <div class="np-info">
+          <h2 class="np-title" id="np-title">Tên bài hát</h2>
+          <p class="np-artist" id="np-artist">Nghệ sĩ</p>
+        </div>
+        <button type="button" class="np-fav-btn" id="np-fav-btn" aria-label="Yêu thích">
+          <svg viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
+        </button>
+      </div>
+
+      <div class="np-progress-section">
+        <input
+          type="range"
+          id="np-seek"
+          class="np-seek"
+          min="0"
+          max="100"
+          value="0"
+          step="0.1"
+        />
+        <div class="np-time-row">
+          <span id="np-current-time">0:00</span>
+          <span id="np-duration">0:00</span>
+        </div>
+      </div>
+
+      <div class="np-controls">
+        <button type="button" class="np-sub-btn" id="np-shuffle-btn" aria-label="Ngẫu nhiên">
+          <svg viewBox="0 0 24 24"><path d="M17 3h4v4h-2V5.41l-4.29 4.3-1.42-1.42L17.59 4H17V3zM3 6h4.59l9.7 9.71-1.42 1.42L6.17 8H3V6zm14 10h.59l-3.3-3.29 1.42-1.42 4.29 4.3V14h2v4h-4v-2zM3 16h3.17l3.3-3.29 1.42 1.42L7 18H3v-2z"/></svg>
+        </button>
+
+        <button type="button" class="np-nav-btn" id="np-prev-btn" aria-label="Bài trước">
+          <svg viewBox="0 0 24 24"><path d="M6 6h2v12H6V6zm3.5 6l8.5 6V6l-8.5 6z"/></svg>
+        </button>
+
+        <button type="button" class="np-play-btn" id="np-play-btn" aria-label="Phát hoặc tạm dừng">
+          <svg class="icon-play play-triangle" viewBox="0 0 24 24"><path d="M7.5 5.25v13.5L19 12 7.5 5.25z"/></svg>
+          <svg class="icon-pause hidden" viewBox="0 0 24 24"><path d="M6.5 5h3.5v14H6.5V5zm7.5 0h3.5v14H14V5z"/></svg>
+        </button>
+
+        <button type="button" class="np-nav-btn" id="np-next-btn" aria-label="Bài tiếp theo">
+          <svg viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zm10-12v12h2V6h-2z"/></svg>
+        </button>
+
+        <button type="button" class="np-sub-btn" id="np-repeat-btn" aria-label="Lặp lại">
+          <svg viewBox="0 0 24 24"><path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z"/></svg>
+          <span class="repeat-one-badge hidden" id="repeat-one-badge">1</span>
+        </button>
       </div>
     </div>
-
-    <div class="np-controls">
-      <button type="button" class="np-sub-btn" id="np-shuffle-btn" aria-label="Ngẫu nhiên">
-        <svg viewBox="0 0 24 24"><path d="M17 3h4v4h-2V5.41l-4.29 4.3-1.42-1.42L17.59 4H17V3zM3 6h4.59l9.7 9.71-1.42 1.42L6.17 8H3V6zm14 10h.59l-3.3-3.29 1.42-1.42 4.29 4.3V14h2v4h-4v-2zM3 16h3.17l3.3-3.29 1.42 1.42L7 18H3v-2z"/></svg>
-      </button>
-
-      <button type="button" class="np-nav-btn" id="np-prev-btn" aria-label="Bài trước">
-        <svg viewBox="0 0 24 24"><path d="M6 6h2v12H6V6zm3.5 6l8.5 6V6l-8.5 6z"/></svg>
-      </button>
-
-      <button type="button" class="np-play-btn" id="np-play-btn" aria-label="Phát hoặc tạm dừng">
-        <svg class="icon-play" viewBox="0 0 24 24"><path d="M8 5.14v14l11-7-11-7z"/></svg>
-        <svg class="icon-pause hidden" viewBox="0 0 24 24"><path d="M6 5h4v14H6V5zm8 0h4v14h-4V5z"/></svg>
-      </button>
-
-      <button type="button" class="np-nav-btn" id="np-next-btn" aria-label="Bài tiếp theo">
-        <svg viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zm10-12v12h2V6h-2z"/></svg>
-      </button>
-
-      <button type="button" class="np-sub-btn" id="np-repeat-btn" aria-label="Lặp lại">
-        <svg viewBox="0 0 24 24"><path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z"/></svg>
-        <span class="repeat-one-badge hidden" id="repeat-one-badge">1</span>
-      </button>
-    </div>
   </section>
+
+  <!-- Track Action Sheet (...) -->
+  <div class="action-sheet-backdrop hidden" id="track-sheet-backdrop">
+    <div class="action-sheet" id="track-sheet">
+      <div class="sheet-handle"></div>
+      <div class="sheet-track-head">
+        <img id="sheet-cover" src="./icon-192.png" alt="" />
+        <div class="sheet-track-meta">
+          <div id="sheet-title">Tên bài hát</div>
+          <div id="sheet-artist">Nghệ sĩ</div>
+        </div>
+      </div>
+      <button type="button" class="sheet-btn" id="sheet-queue-btn">Phát tiếp theo (Queue)</button>
+      <button type="button" class="sheet-btn" id="sheet-fav-btn">Thêm vào Yêu thích</button>
+      <button type="button" class="sheet-btn" id="sheet-edit-btn">Sửa tên bài / nghệ sĩ</button>
+      <label for="lrc-sheet-input" class="sheet-btn">Nạp lời bài hát (.lrc)</label>
+      <input type="file" id="lrc-sheet-input" accept=".lrc,.txt" hidden />
+      <button type="button" class="sheet-btn is-danger" id="sheet-delete-btn">Xóa khỏi thư viện</button>
+    </div>
+  </div>
 
   <!-- Mini Wrapped Stats Modal -->
   <section class="wrapped-modal hidden" id="wrapped-modal" aria-hidden="true">
