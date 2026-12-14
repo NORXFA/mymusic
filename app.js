@@ -200,7 +200,7 @@ function showToast(msg) {
   el.textContent = msg;
   el.classList.remove('hidden');
   clearTimeout(showToast._timer);
-  showToast._timer = setTimeout(() => el.classList.add('hidden'), 2600);
+  showToast._timer = setTimeout(() => el.classList.add('hidden'), 2400);
 }
 
 // ============================
@@ -240,12 +240,15 @@ const playAllBtn = document.getElementById('play-all-btn');
 let tracks = [];
 let currentIndex = -1;
 let currentObjectUrl = null;
-let isShuffle = false;
-let repeatMode = 'all'; // 'off' | 'all' | 'one'
+let isShuffle = localStorage.getItem('mymusic_shuffle') === 'true';
+let repeatMode = localStorage.getItem('mymusic_repeat') || 'all'; // 'off' | 'all' | 'one'
+let shuffleBag = [];
+let playHistory = [];
 let isSeeking = false;
+let isTogglingPlay = false;
 
 // ============================
-// 4. UI Rendering
+// 4. UI Rendering (Zero-jank)
 // ============================
 function renderLibrary() {
   const q = searchInputEl.value.trim().toLowerCase();
@@ -266,18 +269,19 @@ function renderLibrary() {
   }
 
   emptyStateEl.classList.add('hidden');
-  trackListEl.innerHTML = '';
-
+  const frag = document.createDocumentFragment();
   const currentTrackId = currentIndex >= 0 && tracks[currentIndex] ? tracks[currentIndex].id : null;
 
   filtered.forEach((track) => {
     const li = document.createElement('li');
     li.className = 'track-item' + (track.id === currentTrackId ? ' is-active' : '');
+    li.dataset.trackId = String(track.id);
 
     const img = document.createElement('img');
     img.className = 'track-cover';
     img.src = track.coverDataUrl || './icon-192.png';
     img.alt = '';
+    img.loading = 'lazy';
 
     const info = document.createElement('div');
     info.className = 'track-info';
@@ -312,7 +316,18 @@ function renderLibrary() {
     li.appendChild(img);
     li.appendChild(info);
     li.appendChild(delBtn);
-    trackListEl.appendChild(li);
+    frag.appendChild(li);
+  });
+
+  trackListEl.innerHTML = '';
+  trackListEl.appendChild(frag);
+}
+
+function updateActiveTrackHighlight() {
+  const currentTrackId = currentIndex >= 0 && tracks[currentIndex] ? String(tracks[currentIndex].id) : null;
+  const items = trackListEl.querySelectorAll('.track-item');
+  items.forEach((li) => {
+    li.classList.toggle('is-active', li.dataset.trackId === currentTrackId);
   });
 }
 
@@ -345,8 +360,33 @@ function updateModeButtons() {
 }
 
 // ============================
-// 5. Audio Playback & Media Session
+// 5. Shuffle Queue & Playback
 // ============================
+function refillShuffleBag(excludeIndex = -1) {
+  const pool = [];
+  for (let i = 0; i < tracks.length; i++) {
+    if (i !== excludeIndex) pool.push(i);
+  }
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  shuffleBag = pool;
+}
+
+function createTrackObjectUrl(track) {
+  if (currentObjectUrl) {
+    URL.revokeObjectURL(currentObjectUrl);
+    currentObjectUrl = null;
+  }
+  const blob =
+    track.blob instanceof Blob
+      ? track.blob
+      : new Blob([track.blob], { type: track.mimeType || 'audio/mpeg' });
+  currentObjectUrl = URL.createObjectURL(blob);
+  return currentObjectUrl;
+}
+
 function updateMediaSession(track) {
   if (!('mediaSession' in navigator)) return;
 
@@ -372,24 +412,45 @@ function syncMediaPositionState() {
   } catch (_) {}
 }
 
-async function playTrack(index) {
+async function safeResumeAudio() {
+  if (currentIndex < 0 || !tracks[currentIndex]) return;
+  const track = tracks[currentIndex];
+
+  // If iOS Safari unloaded the blob buffer while paused, rebind & restore position
+  if (audio.error || audio.readyState === 0 || !audio.src) {
+    const resumeAt = Number.isFinite(audio.currentTime) ? audio.currentTime : 0;
+    audio.src = createTrackObjectUrl(track);
+    audio.load();
+    await new Promise((resolve) => {
+      const done = () => resolve();
+      audio.addEventListener('canplay', done, { once: true });
+      setTimeout(done, 400);
+    });
+    if (resumeAt > 0 && Number.isFinite(audio.duration)) {
+      audio.currentTime = Math.min(resumeAt, audio.duration);
+    }
+  }
+
+  await audio.play();
+  updatePlayPauseIcons();
+  syncMediaPositionState();
+}
+
+async function playTrack(index, recordHistory = true) {
   if (index < 0 || index >= tracks.length) return;
+
+  if (recordHistory && currentIndex >= 0 && currentIndex !== index) {
+    playHistory.push(currentIndex);
+    if (playHistory.length > 50) playHistory.shift();
+  }
 
   currentIndex = index;
   const track = tracks[currentIndex];
 
-  if (currentObjectUrl) {
-    URL.revokeObjectURL(currentObjectUrl);
-    currentObjectUrl = null;
-  }
-
-  const blob = track.blob instanceof Blob ? track.blob : new Blob([track.blob], { type: track.mimeType || 'audio/mpeg' });
-  currentObjectUrl = URL.createObjectURL(blob);
-
-  audio.src = currentObjectUrl;
+  audio.src = createTrackObjectUrl(track);
   updateNowPlayingUI(track);
   updateMediaSession(track);
-  renderLibrary();
+  updateActiveTrackHighlight();
 
   try {
     await audio.play();
@@ -401,21 +462,33 @@ async function playTrack(index) {
   }
 }
 
-function togglePlayPause() {
-  if (tracks.length === 0) return;
+async function togglePlayPause() {
+  if (tracks.length === 0 || isTogglingPlay) return;
   if (currentIndex === -1) {
-    playTrack(0);
+    if (isShuffle) {
+      refillShuffleBag();
+      playTrack(shuffleBag.length ? shuffleBag.pop() : 0);
+    } else {
+      playTrack(0);
+    }
     return;
   }
-  if (audio.paused) {
-    audio.play().then(() => {
+
+  isTogglingPlay = true;
+  try {
+    if (audio.paused) {
+      await safeResumeAudio();
+    } else {
+      audio.pause();
       updatePlayPauseIcons();
       syncMediaPositionState();
-    }).catch(() => {});
-  } else {
-    audio.pause();
-    updatePlayPauseIcons();
-    syncMediaPositionState();
+    }
+  } catch (err) {
+    console.warn('Toggle play error:', err);
+  } finally {
+    setTimeout(() => {
+      isTogglingPlay = false;
+    }, 180);
   }
 }
 
@@ -428,12 +501,18 @@ function playNext(auto = false) {
   }
 
   if (isShuffle && tracks.length > 1) {
-    let nextIdx = currentIndex;
-    while (nextIdx === currentIndex) {
-      nextIdx = Math.floor(Math.random() * tracks.length);
+    if (shuffleBag.length === 0) {
+      if (auto && repeatMode === 'off') {
+        updatePlayPauseIcons();
+        return;
+      }
+      refillShuffleBag(currentIndex);
     }
-    playTrack(nextIdx);
-    return;
+    const nextIdx = shuffleBag.pop();
+    if (nextIdx !== undefined) {
+      playTrack(nextIdx);
+      return;
+    }
   }
 
   const nextIdx = currentIndex + 1;
@@ -453,20 +532,22 @@ function playPrev() {
     syncMediaPositionState();
     return;
   }
+  if (isShuffle && playHistory.length > 0) {
+    const prevIdx = playHistory.pop();
+    if (prevIdx >= 0 && prevIdx < tracks.length) {
+      playTrack(prevIdx, false);
+      return;
+    }
+  }
   const prevIdx = currentIndex - 1 >= 0 ? currentIndex - 1 : tracks.length - 1;
-  playTrack(prevIdx);
+  playTrack(prevIdx, false);
 }
 
 function setupMediaSessionHandlers() {
   if (!('mediaSession' in navigator)) return;
 
   const handlers = [
-    ['play', () => {
-      audio.play().then(() => {
-        updatePlayPauseIcons();
-        syncMediaPositionState();
-      }).catch(() => {});
-    }],
+    ['play', () => safeResumeAudio().catch(() => {})],
     ['pause', () => {
       audio.pause();
       updatePlayPauseIcons();
@@ -537,6 +618,7 @@ fileInputEl.addEventListener('change', async (e) => {
 
   fileInputEl.value = '';
   tracks = await getAllTracks();
+  if (isShuffle) refillShuffleBag(currentIndex);
   renderLibrary();
   showToast(`Đã lưu ${addedCount} bài hát offline`);
 });
@@ -563,6 +645,7 @@ async function handleDeleteTrack(id) {
     currentIndex--;
   }
 
+  if (isShuffle) refillShuffleBag(currentIndex);
   renderLibrary();
   showToast('Đã xóa bài hát');
 }
@@ -570,8 +653,20 @@ async function handleDeleteTrack(id) {
 // ============================
 // 7. Events & Initialization
 // ============================
-audio.addEventListener('play', updatePlayPauseIcons);
-audio.addEventListener('pause', updatePlayPauseIcons);
+audio.addEventListener('play', () => {
+  updatePlayPauseIcons();
+  if ('mediaSession' in navigator) {
+    navigator.mediaSession.playbackState = 'playing';
+  }
+});
+
+audio.addEventListener('pause', () => {
+  updatePlayPauseIcons();
+  if ('mediaSession' in navigator) {
+    navigator.mediaSession.playbackState = 'paused';
+  }
+});
+
 audio.addEventListener('ended', () => playNext(true));
 
 audio.addEventListener('timeupdate', () => {
@@ -634,6 +729,12 @@ npNextBtn.addEventListener('click', () => playNext(false));
 
 function toggleShuffle() {
   isShuffle = !isShuffle;
+  localStorage.setItem('mymusic_shuffle', String(isShuffle));
+  if (isShuffle) {
+    refillShuffleBag(currentIndex);
+  } else {
+    shuffleBag = [];
+  }
   updateModeButtons();
   showToast(isShuffle ? 'Đã bật phát ngẫu nhiên' : 'Đã tắt phát ngẫu nhiên');
 }
@@ -644,6 +745,7 @@ npShuffleBtn.addEventListener('click', toggleShuffle);
 npRepeatBtn.addEventListener('click', () => {
   const order = ['off', 'all', 'one'];
   repeatMode = order[(order.indexOf(repeatMode) + 1) % order.length];
+  localStorage.setItem('mymusic_repeat', repeatMode);
   updateModeButtons();
   const labels = { off: 'Tắt lặp lại', all: 'Lặp lại danh sách', one: 'Lặp lại 1 bài' };
   showToast(labels[repeatMode]);
@@ -655,7 +757,8 @@ playAllBtn.addEventListener('click', () => {
     return;
   }
   if (isShuffle) {
-    playTrack(Math.floor(Math.random() * tracks.length));
+    refillShuffleBag();
+    playTrack(shuffleBag.length ? shuffleBag.pop() : 0);
   } else {
     playTrack(0);
   }
@@ -668,10 +771,10 @@ function updateNetworkBadge() {
   const label = document.getElementById('network-label');
   if (navigator.onLine) {
     pill.classList.remove('is-offline');
-    label.textContent = 'Offline Ready';
+    label.textContent = 'Offline • v2.1';
   } else {
     pill.classList.add('is-offline');
-    label.textContent = 'Chế độ Offline';
+    label.textContent = 'Offline • v2.1';
   }
 }
 
@@ -680,6 +783,13 @@ window.addEventListener('offline', updateNetworkBadge);
 
 async function init() {
   if ('serviceWorker' in navigator) {
+    let refreshing = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!refreshing) {
+        refreshing = true;
+        location.reload();
+      }
+    });
     navigator.serviceWorker.register('./sw.js').catch((err) => {
       console.warn('SW registration failed:', err);
     });
@@ -690,6 +800,7 @@ async function init() {
   updateNetworkBadge();
 
   tracks = await getAllTracks();
+  if (isShuffle) refillShuffleBag();
   renderLibrary();
 }
 

@@ -181,6 +181,7 @@ html, body {
 
 .btn-icon-pill.active {
   color: var(--accent);
+  background: rgba(29, 185, 84, 0.16);
 }
 
 .btn-icon-pill svg {
