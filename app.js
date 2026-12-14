@@ -458,9 +458,16 @@ function extractAuroraPalette(dataUrl) {
         const colors = buckets.map((list, i) => {
           if (list.length === 0) return fallback[i];
           const avg = list.reduce((acc, c) => [acc[0] + c[0], acc[1] + c[1], acc[2] + c[2]], [0, 0, 0]);
-          const r = Math.round((avg[0] / list.length) * 0.68);
-          const g = Math.round((avg[1] / list.length) * 0.68);
-          const b = Math.round((avg[2] / list.length) * 0.68);
+          let r = avg[0] / list.length;
+          let g = avg[1] / list.length;
+          let b = avg[2] / list.length;
+          const maxC = Math.max(r, g, b);
+          const minC = Math.min(r, g, b);
+          const mid = (maxC + minC) / 2;
+          // Boost saturation by 1.35x so aurora colors pop vividly
+          r = Math.min(255, Math.max(0, Math.round(mid + (r - mid) * 1.35)));
+          g = Math.min(255, Math.max(0, Math.round(mid + (g - mid) * 1.35)));
+          b = Math.min(255, Math.max(0, Math.round(mid + (b - mid) * 1.35)));
           return `rgb(${r}, ${g}, ${b})`;
         });
         resolve(colors);
@@ -499,7 +506,9 @@ const emptyStateEl = document.getElementById('empty-state');
 const libraryStatsEl = document.getElementById('library-stats');
 const searchInputEl = document.getElementById('search-input');
 const fileInputEl = document.getElementById('file-input');
+const allFilterBtn = document.getElementById('all-filter-btn');
 const favFilterBtn = document.getElementById('fav-filter-btn');
+const favEmptyStateEl = document.getElementById('fav-empty-state');
 const lrcSingleInputEl = document.getElementById('lrc-single-input');
 const lrcSheetInputEl = document.getElementById('lrc-sheet-input');
 
@@ -591,12 +600,18 @@ function renderLibrary() {
 
   if (tracks.length === 0) {
     emptyStateEl.classList.remove('hidden');
+    favEmptyStateEl.classList.add('hidden');
     trackListEl.innerHTML = '';
     document.getElementById('quick-grid').classList.add('hidden');
     return;
   }
 
   emptyStateEl.classList.add('hidden');
+  if (favFilterOnly && filtered.length === 0) {
+    favEmptyStateEl.classList.remove('hidden');
+  } else {
+    favEmptyStateEl.classList.add('hidden');
+  }
   const frag = document.createDocumentFragment();
   const currentTrackId = currentIndex >= 0 && tracks[currentIndex] ? tracks[currentIndex].id : null;
 
@@ -819,6 +834,7 @@ function updateModeButtons() {
   repeatOneBadge.classList.toggle('hidden', repeatMode !== 'one');
   npVinylBtn.classList.toggle('active', isVinylMode);
   npArtFrameEl.classList.toggle('is-vinyl', isVinylMode);
+  allFilterBtn.classList.toggle('active', !favFilterOnly);
   favFilterBtn.classList.toggle('active', favFilterOnly);
 }
 
@@ -1618,8 +1634,20 @@ npFavBtn.addEventListener('click', () => {
   }
 });
 
+allFilterBtn.addEventListener('click', () => {
+  favFilterOnly = false;
+  updateModeButtons();
+  renderLibrary();
+});
+
 favFilterBtn.addEventListener('click', () => {
   favFilterOnly = !favFilterOnly;
+  updateModeButtons();
+  renderLibrary();
+});
+
+document.getElementById('btn-back-all').addEventListener('click', () => {
+  favFilterOnly = false;
   updateModeButtons();
   renderLibrary();
 });
@@ -1753,7 +1781,7 @@ function updateNetworkBadge() {
   const pill = document.getElementById('network-status');
   const label = document.getElementById('network-label');
   pill.classList.toggle('is-offline', !navigator.onLine);
-  label.textContent = 'v4';
+  label.textContent = 'v4.1';
 }
 
 window.addEventListener('online', updateNetworkBadge);

@@ -34,7 +34,7 @@
           </button>
           <div class="status-pill" id="network-status" title="Trạng thái offline">
             <span class="status-dot"></span>
-            <span id="network-label">v4</span>
+            <span id="network-label">v4.1</span>
           </div>
         </div>
       </div>
@@ -80,12 +80,15 @@
             multiple
             hidden
           />
-          <button type="button" class="btn-fav-filter" id="fav-filter-btn" title="Lọc bài yêu thích">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/>
-            </svg>
-            <span>Yêu thích</span>
-          </button>
+          <div class="filter-pills">
+            <button type="button" class="btn-filter active" id="all-filter-btn">Tất cả</button>
+            <button type="button" class="btn-filter" id="fav-filter-btn" title="Lọc bài yêu thích">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/>
+              </svg>
+              <span>Thích</span>
+            </button>
+          </div>
         </div>
 
         <div class="action-right">
@@ -113,6 +116,11 @@
         </div>
         <h2>Chưa có bài hát nào</h2>
         <p>Nhấn <strong>Thêm nhạc</strong> để chọn file <code>.mp3</code>, <code>.m4a</code>, <code>.flac</code> hoặc lời <code>.lrc</code> từ ứng dụng Tệp (Files) trên iPhone.</p>
+      </div>
+      <div class="empty-state hidden" id="fav-empty-state">
+        <h2>Chưa có bài yêu thích</h2>
+        <p>Hãy bấm biểu tượng trái tim ♥ ở bài hát bất kỳ để thêm vào danh sách yêu thích.</p>
+        <button type="button" class="btn-back-all" id="btn-back-all">← Quay lại tất cả bài hát</button>
       </div>
       <ul class="track-list" id="track-list"></ul>
     </main>
