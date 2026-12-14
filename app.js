@@ -584,11 +584,21 @@ function renderLibrary() {
     li.className = 'track-item' + (track.id === currentTrackId ? ' is-active' : '');
     li.dataset.trackId = String(track.id);
 
+    const coverWrap = document.createElement('div');
+    coverWrap.className = 'track-cover-wrap';
+
     const img = document.createElement('img');
     img.className = 'track-cover';
     img.src = track.coverDataUrl || './icon-192.png';
     img.alt = '';
     img.loading = 'lazy';
+
+    const eq = document.createElement('div');
+    eq.className = 'eq-bars';
+    eq.innerHTML = '<span></span><span></span><span></span>';
+
+    coverWrap.appendChild(img);
+    coverWrap.appendChild(eq);
 
     const info = document.createElement('div');
     info.className = 'track-info';
@@ -626,7 +636,7 @@ function renderLibrary() {
       if (idx !== -1) playTrack(idx);
     });
 
-    li.appendChild(img);
+    li.appendChild(coverWrap);
     li.appendChild(info);
     li.appendChild(delBtn);
     frag.appendChild(li);
@@ -634,6 +644,30 @@ function renderLibrary() {
 
   trackListEl.innerHTML = '';
   trackListEl.appendChild(frag);
+
+  const quickGridEl = document.getElementById('quick-grid');
+  if (!q && tracks.length >= 2) {
+    quickGridEl.classList.remove('hidden');
+    quickGridEl.innerHTML = '';
+    tracks.slice(0, 4).forEach((track) => {
+      const card = document.createElement('div');
+      card.className = 'quick-card';
+      const qImg = document.createElement('img');
+      qImg.src = track.coverDataUrl || './icon-192.png';
+      qImg.alt = '';
+      const qSpan = document.createElement('span');
+      qSpan.textContent = track.title;
+      card.appendChild(qImg);
+      card.appendChild(qSpan);
+      card.addEventListener('click', () => {
+        const idx = tracks.findIndex((t) => t.id === track.id);
+        if (idx !== -1) playTrack(idx);
+      });
+      quickGridEl.appendChild(card);
+    });
+  } else {
+    quickGridEl.classList.add('hidden');
+  }
 }
 
 function updateActiveTrackHighlight() {
@@ -645,6 +679,7 @@ function updateActiveTrackHighlight() {
 
 function updatePlayPauseIcons() {
   const playing = !audio.paused && !audio.ended;
+  nowPlayingEl.classList.toggle('is-paused', !playing);
   [miniPlayBtn, npPlayBtn].forEach((btn) => {
     btn.querySelector('.icon-play').classList.toggle('hidden', playing);
     btn.querySelector('.icon-pause').classList.toggle('hidden', !playing);
@@ -1344,10 +1379,10 @@ function updateNetworkBadge() {
   const label = document.getElementById('network-label');
   if (navigator.onLine) {
     pill.classList.remove('is-offline');
-    label.textContent = 'Offline • v3';
+    label.textContent = 'v3.1';
   } else {
     pill.classList.add('is-offline');
-    label.textContent = 'Offline • v3';
+    label.textContent = 'v3.1';
   }
 }
 
@@ -1401,3 +1436,47 @@ async function init() {
 }
 
 init();
+
+
+// ============================
+// 10. Swipe-Down & Install Banner
+// ============================
+(function setupGesturesAndInstall() {
+  let touchStartY = 0;
+  nowPlayingEl.addEventListener('touchstart', (e) => {
+    if (e.target.closest('.np-lyrics-scroll') || e.target.closest('.np-seek')) return;
+    touchStartY = e.touches[0].clientY;
+  }, { passive: true });
+
+  nowPlayingEl.addEventListener('touchend', (e) => {
+    if (!touchStartY) return;
+    const dy = e.changedTouches[0].clientY - touchStartY;
+    touchStartY = 0;
+    if (dy > 90) {
+      nowPlayingEl.classList.add('hidden');
+      nowPlayingEl.setAttribute('aria-hidden', 'true');
+    }
+  }, { passive: true });
+
+  const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+  const dismissed = localStorage.getItem('norxfa_install_dismissed') === '1';
+  const banner = document.getElementById('install-banner');
+  const sheet = document.getElementById('install-sheet');
+
+  if (!isStandalone && !dismissed && banner) {
+    banner.classList.remove('hidden');
+  }
+
+  document.getElementById('btn-install-open')?.addEventListener('click', () => {
+    sheet.classList.remove('hidden');
+  });
+
+  document.getElementById('btn-sheet-done')?.addEventListener('click', () => {
+    sheet.classList.add('hidden');
+  });
+
+  document.getElementById('btn-install-close')?.addEventListener('click', () => {
+    banner.classList.add('hidden');
+    localStorage.setItem('norxfa_install_dismissed', '1');
+  });
+})();

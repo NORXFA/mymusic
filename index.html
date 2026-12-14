@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta name="theme-color" content="#121212" />
+  <meta name="theme-color" content="#0d0e10" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="NORXFA" />
@@ -18,9 +18,12 @@
     <!-- Top Header -->
     <header class="top-header">
       <div class="header-row">
-        <div>
-          <h1 class="app-title">Thư viện của bạn</h1>
-          <p class="library-stats" id="library-stats">0 bài hát • 0 MB</p>
+        <div class="brand-left">
+          <img class="brand-avatar" src="./icon-192.png" alt="NORXFA" />
+          <div>
+            <h1 class="app-title">NORXFA</h1>
+            <p class="library-stats" id="library-stats">0 bài hát • 0 MB</p>
+          </div>
         </div>
         <div class="header-badges">
           <button type="button" class="btn-wrapped" id="open-wrapped-btn" title="Thống kê nghe nhạc">
@@ -31,9 +34,19 @@
           </button>
           <div class="status-pill" id="network-status" title="Trạng thái offline">
             <span class="status-dot"></span>
-            <span id="network-label">Offline • v3</span>
+            <span id="network-label">v3.1</span>
           </div>
         </div>
+      </div>
+
+      <!-- Smart Install Banner (hidden when already installed on Home Screen) -->
+      <div class="install-banner hidden" id="install-banner">
+        <div class="install-banner-text">
+          <strong>Cài NORXFA ra Màn hình chính</strong>
+          <span>Để mở offline &amp; chạy nền mượt như app</span>
+        </div>
+        <button type="button" class="btn-install-open" id="btn-install-open">Hướng dẫn</button>
+        <button type="button" class="btn-install-close" id="btn-install-close" aria-label="Ẩn">✕</button>
       </div>
 
       <!-- Search + Actions -->
@@ -82,6 +95,9 @@
 
     <!-- Track List -->
     <main class="track-list-container" id="track-list-container">
+      <!-- Quick Grid (Spotify-style 2-col cards) -->
+      <section class="quick-grid hidden" id="quick-grid"></section>
+
       <div class="empty-state" id="empty-state">
         <div class="empty-icon">
           <img src="./icon-192.png" alt="NORXFA" />
@@ -92,7 +108,7 @@
       <ul class="track-list" id="track-list"></ul>
     </main>
 
-    <!-- Mini Player -->
+    <!-- Frosted Glass Mini Player -->
     <div class="mini-player hidden" id="mini-player">
       <div class="mini-progress-track">
         <div class="mini-progress-fill" id="mini-progress-fill"></div>
@@ -117,12 +133,13 @@
   </div>
 
   <!-- Fullscreen Now Playing Modal -->
-  <section class="now-playing hidden" id="now-playing" aria-hidden="true">
+  <section class="now-playing hidden is-paused" id="now-playing" aria-hidden="true">
+    <div class="np-drag-handle"></div>
     <div class="np-header">
       <button type="button" class="np-collapse-btn" id="np-collapse-btn" aria-label="Thu gọn">
         <svg viewBox="0 0 24 24"><path d="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z"/></svg>
       </button>
-      <span class="np-header-label">ĐANG PHÁT OFFLINE</span>
+      <span class="np-header-label">NORXFA OFFLINE</span>
       <div class="np-header-actions">
         <button type="button" class="np-lyrics-toggle" id="np-lyrics-toggle" title="Lời bài hát">
           Lời
@@ -133,7 +150,6 @@
       </div>
     </div>
 
-    <!-- Center Stage: Artwork OR Synced Lyrics -->
     <div class="np-stage">
       <div class="np-artwork-wrap" id="np-artwork-wrap">
         <img class="np-artwork" id="np-artwork" src="./icon-512.png" alt="Album Art" />
@@ -232,10 +248,29 @@
     </div>
   </section>
 
+  <!-- iOS Install Guide Sheet -->
+  <div class="install-sheet hidden" id="install-sheet">
+    <div class="install-sheet-card">
+      <div class="install-sheet-head">
+        <img src="./icon-192.png" alt="NORXFA" />
+        <div>
+          <h3>Cài NORXFA ra Màn hình chính</h3>
+          <p>Dùng Safari trên iPhone để cài như app</p>
+        </div>
+      </div>
+      <ol class="install-steps">
+        <li>Bấm nút <strong>Chia sẻ</strong> (ô vuông có mũi tên lên) ở thanh dưới Safari.</li>
+        <li>Nếu chưa thấy, bấm <strong>Xem thêm</strong> rồi chọn <strong>Thêm vào MH chính</strong>.</li>
+        <li>Bấm <strong>Thêm</strong> ở góc trên để tạo biểu tượng <strong>NORXFA</strong>.</li>
+      </ol>
+      <button type="button" class="btn-sheet-done" id="btn-sheet-done">Đã hiểu</button>
+    </div>
+  </div>
+
   <!-- Toast Notification -->
   <div class="toast hidden" id="toast"></div>
 
-  <!-- Persistent Audio Element for iOS Background & Lock Screen -->
+  <!-- Persistent Audio Element -->
   <audio id="audio-player" playsinline preload="auto"></audio>
 
   <script src="./app.js"></script>
