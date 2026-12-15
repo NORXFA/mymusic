@@ -768,6 +768,28 @@ function updatePlayPauseIcons() {
   });
 }
 
+function updateSpotifyPreviewLines(activeIdx) {
+  if (currentParsedLyrics.length === 0) return;
+  const startIdx = activeIdx >= 0 ? Math.max(0, activeIdx) : 0;
+  const slice = currentParsedLyrics.slice(startIdx, startIdx + 4);
+  slcPreviewLinesEl.innerHTML = '';
+  slice.forEach((line, i) => {
+    const div = document.createElement('div');
+    div.className = 'slc-line' + (i === 3 ? ' is-muted' : '');
+    div.textContent = line.text;
+    slcPreviewLinesEl.appendChild(div);
+  });
+}
+
+function scrollLyricNodeIntoCenter(node, instant = false) {
+  if (!node || !npLyricsScrollEl) return;
+  const targetTop = Math.max(0, node.offsetTop - npLyricsScrollEl.clientHeight * 0.36);
+  npLyricsScrollEl.scrollTo({
+    top: targetTop,
+    behavior: instant ? 'auto' : 'smooth'
+  });
+}
+
 function renderLyricsForTrack(track) {
   currentParsedLyrics = parseLyrics(track.lyricsText);
   lastActiveLyricIdx = -1;
@@ -785,13 +807,7 @@ function renderLyricsForTrack(track) {
   npLyricsEmptyEl.classList.add('hidden');
   npLyricsScrollEl.classList.remove('hidden');
 
-  // Populate 4-line Spotify Lyrics Preview Card
-  currentParsedLyrics.slice(0, 4).forEach((line, idx) => {
-    const div = document.createElement('div');
-    div.className = 'slc-line' + (idx === 3 ? ' is-muted' : '');
-    div.textContent = line.text;
-    slcPreviewLinesEl.appendChild(div);
-  });
+  updateSpotifyPreviewLines(0);
 
   const frag = document.createDocumentFragment();
   currentParsedLyrics.forEach((line, idx) => {
@@ -801,9 +817,21 @@ function renderLyricsForTrack(track) {
     p.textContent = line.text;
     if (line.time !== null) {
       p.addEventListener('click', () => {
-        if (Number.isFinite(audio.duration)) {
-          audio.currentTime = Math.min(line.time, audio.duration);
-          syncMediaPositionState();
+        const dur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : (track.duration || 9999);
+        const target = Math.max(0, Math.min(line.time, dur - 0.2));
+        try {
+          if (typeof audio.fastSeek === 'function' && audio.readyState >= 1) {
+            audio.currentTime = target;
+          } else {
+            audio.currentTime = target;
+          }
+        } catch (_) {}
+        lastActiveLyricIdx = -99;
+        syncLyricsScroll(target, true);
+        syncMediaPositionState();
+        if (audio.paused) {
+          shouldBePlaying = true;
+          safeResumeAudio().catch(() => {});
         }
       });
     }
@@ -812,7 +840,7 @@ function renderLyricsForTrack(track) {
   npLyricsScrollEl.appendChild(frag);
 }
 
-function syncLyricsScroll(currentTime) {
+function syncLyricsScroll(currentTime, instant = false) {
   if (currentParsedLyrics.length === 0) return;
   if (currentParsedLyrics[0].time === null) return;
 
@@ -827,16 +855,21 @@ function syncLyricsScroll(currentTime) {
 
   if (activeIdx !== lastActiveLyricIdx) {
     lastActiveLyricIdx = activeIdx;
+    updateSpotifyPreviewLines(activeIdx);
     const nodes = npLyricsScrollEl.querySelectorAll('.lyric-line');
+    let activeNode = null;
     nodes.forEach((n, idx) => {
-      n.classList.toggle('is-current', idx === activeIdx);
+      const isCur = idx === activeIdx;
+      n.classList.toggle('is-current', isCur);
       n.classList.toggle('is-past', activeIdx >= 0 && idx < activeIdx);
-      if (idx === activeIdx && showLyricsView) {
-        n.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      }
+      if (isCur) activeNode = n;
     });
-    if (activeIdx === -1 && showLyricsView) {
-      npLyricsScrollEl.scrollTop = 0;
+    if (showLyricsView) {
+      if (activeNode) {
+        scrollLyricNodeIntoCenter(activeNode, instant);
+      } else if (activeIdx === -1) {
+        npLyricsScrollEl.scrollTop = 0;
+      }
     }
   }
 }
@@ -972,9 +1005,12 @@ async function safeResumeAudio() {
   const track = tracks[currentIndex];
   const currentPos = Number.isFinite(audio.currentTime) && audio.currentTime > 0 ? audio.currentTime : 0;
   const resumeAt = currentPos || pausedPosition || 0;
+  const needsRouteRefresh = Boolean(audio.error || audio.readyState === 0 || !audio.src || pausedAtTimestamp > 0);
 
-  if (audio.error || audio.readyState === 0 || !audio.src) {
-    audio.src = getTrackStreamUrl(track);
+  if (needsRouteRefresh) {
+    isSwitchingTrack = true;
+    const baseUrl = getTrackStreamUrl(track);
+    audio.src = baseUrl.startsWith('blob:') ? baseUrl : `${baseUrl}?r=${Date.now()}`;
     audio.load();
     audio.addEventListener('canplay', () => {
       if (resumeAt > 0 && Number.isFinite(audio.duration)) {
@@ -984,6 +1020,9 @@ async function safeResumeAudio() {
       }
       syncMediaPositionState();
     }, { once: true });
+    setTimeout(() => {
+      isSwitchingTrack = false;
+    }, 450);
   }
 
   try {
@@ -1039,7 +1078,16 @@ async function playTrack(index, recordHistory = true, autoPlay = true) {
     }
   }
 
+  miniProgressFillEl.style.width = '0%';
+  npSeekEl.value = 0;
+  lmSeekEl.value = 0;
+  npCurrentTimeEl.textContent = '0:00';
+  lmCurrentTimeEl.textContent = '0:00';
+  npDurationEl.textContent = formatTime(track.duration);
+  lmDurationEl.textContent = formatTime(track.duration);
+
   audio.src = getTrackStreamUrl(track);
+  audio.load();
   updateNowPlayingUI(track);
   updateMediaSession(track);
   updateActiveTrackHighlight();
@@ -1723,7 +1771,10 @@ function openLyricsModal() {
   lyricsModalEl.setAttribute('aria-hidden', 'false');
   lastActiveLyricIdx = -99;
   npLyricsScrollEl.scrollTop = 0;
-  syncLyricsScroll(audio.currentTime || 0);
+  const t = isSwitchingTrack ? 0 : (Number.isFinite(audio.currentTime) ? audio.currentTime : 0);
+  requestAnimationFrame(() => {
+    syncLyricsScroll(t, true);
+  });
 }
 
 function closeLyricsModal() {
@@ -1929,7 +1980,7 @@ function updateNetworkBadge() {
   const pill = document.getElementById('network-status');
   const label = document.getElementById('network-label');
   pill.classList.toggle('is-offline', !navigator.onLine);
-  label.textContent = 'v10';
+  label.textContent = 'v11';
 }
 
 window.addEventListener('online', updateNetworkBadge);

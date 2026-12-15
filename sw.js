@@ -1,4 +1,4 @@
-const CACHE_NAME = 'norxfa-pwa-v10';
+const CACHE_NAME = 'norxfa-pwa-v11';
 const ASSETS = [
   './',
   './index.html',
@@ -64,7 +64,7 @@ async function serveLocalAudio(request, trackId) {
             'Accept-Ranges': 'bytes',
             'Content-Range': `bytes ${start}-${end}/${total}`,
             'Content-Length': String(end - start + 1),
-            'Cache-Control': 'no-store'
+            'Cache-Control': 'private, max-age=3600'
           }
         });
       }
@@ -76,7 +76,7 @@ async function serveLocalAudio(request, trackId) {
         'Content-Type': mime,
         'Accept-Ranges': 'bytes',
         'Content-Length': String(total),
-        'Cache-Control': 'no-store'
+        'Cache-Control': 'private, max-age=3600'
       }
     });
   } catch (err) {
