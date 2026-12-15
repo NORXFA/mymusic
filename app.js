@@ -591,6 +591,8 @@ let isSwitchingTrack = false;
 let trackStartedAt = 0;
 let modalLockUntil = 0;
 let shouldBePlaying = false;
+let pausedAtTimestamp = 0;
+let pausedPosition = 0;
 
 let showLyricsView = false;
 let currentParsedLyrics = [];
@@ -949,40 +951,84 @@ function syncMediaPositionState() {
   } catch (_) {}
 }
 
+function rebindAndPlayAt(track, resumeAt) {
+  isSwitchingTrack = true;
+  audio.src = createTrackObjectUrl(track);
+
+  const applySeek = () => {
+    if (resumeAt > 0 && Number.isFinite(audio.duration)) {
+      try {
+        audio.currentTime = Math.min(resumeAt, Math.max(0, audio.duration - 0.25));
+      } catch (_) {}
+    }
+    syncMediaPositionState();
+  };
+
+  if (audio.readyState >= 1) {
+    applySeek();
+  } else {
+    audio.addEventListener('loadedmetadata', applySeek, { once: true });
+  }
+
+  const playPromise = audio.play();
+  setTimeout(() => {
+    isSwitchingTrack = false;
+  }, 400);
+  return playPromise;
+}
+
 async function safeResumeAudio() {
   if (currentIndex < 0 || !tracks[currentIndex]) return;
   const track = tracks[currentIndex];
-  const resumeAt = Number.isFinite(audio.currentTime) ? audio.currentTime : 0;
+  const currentPos = Number.isFinite(audio.currentTime) && audio.currentTime > 0 ? audio.currentTime : 0;
+  const resumeAt = currentPos || pausedPosition || 0;
+  const pausedDuration = pausedAtTimestamp > 0 ? Date.now() - pausedAtTimestamp : 0;
+  const needsFreshRoute = Boolean(audio.error || audio.readyState < 2 || !audio.src || pausedDuration > 2000);
 
-  if (audio.error || audio.readyState < 2 || !audio.src) {
-    audio.src = createTrackObjectUrl(track);
-    audio.load();
-    await waitCanPlay(450);
-    if (resumeAt > 0 && Number.isFinite(audio.duration)) {
-      audio.currentTime = Math.min(resumeAt, audio.duration);
+  if (needsFreshRoute) {
+    try {
+      await rebindAndPlayAt(track, resumeAt);
+      pausedAtTimestamp = 0;
+      updatePlayPauseIcons();
+      syncMediaPositionState();
+      return;
+    } catch (err) {
+      console.warn('Fresh route resume retry:', err);
+      await waitCanPlay(450);
+      try {
+        await audio.play();
+        pausedAtTimestamp = 0;
+        updatePlayPauseIcons();
+        syncMediaPositionState();
+      } catch (_) {}
+      return;
     }
   }
 
-  await audio.play();
-  updatePlayPauseIcons();
-  syncMediaPositionState();
+  try {
+    await audio.play();
+    pausedAtTimestamp = 0;
+    updatePlayPauseIcons();
+    syncMediaPositionState();
+  } catch (err) {
+    console.warn('Direct resume failed, rebinding blob:', err);
+    await rebindAndPlayAt(track, resumeAt);
+    pausedAtTimestamp = 0;
+    updatePlayPauseIcons();
+    syncMediaPositionState();
+    return;
+  }
 
-  // Recovery check: if iOS silently stalled after pause, rebind fresh blob once
+  // Recovery check without readyState < 3 trap (iOS keeps readyState=4 even when CoreAudio dropped)
   const checkTime = audio.currentTime;
   setTimeout(async () => {
-    if (!audio.paused && audio.currentTime === checkTime && audio.readyState < 3 && tracks[currentIndex]) {
+    if (shouldBePlaying && !audio.paused && Math.abs(audio.currentTime - checkTime) < 0.05 && tracks[currentIndex]) {
       try {
-        audio.src = createTrackObjectUrl(tracks[currentIndex]);
-        audio.load();
-        await waitCanPlay(450);
-        if (resumeAt > 0 && Number.isFinite(audio.duration)) {
-          audio.currentTime = Math.min(resumeAt, audio.duration);
-        }
-        await audio.play();
+        await rebindAndPlayAt(tracks[currentIndex], resumeAt);
         updatePlayPauseIcons();
       } catch (_) {}
     }
-  }, 420);
+  }, 450);
 }
 
 async function playTrack(index, recordHistory = true, autoPlay = true) {
@@ -995,6 +1041,8 @@ async function playTrack(index, recordHistory = true, autoPlay = true) {
 
   isSwitchingTrack = true;
   trackStartedAt = Date.now();
+  pausedAtTimestamp = 0;
+  pausedPosition = 0;
   currentIndex = index;
   hasCountedCurrentPlay = false;
   listenAccumSeconds = 0;
@@ -1586,6 +1634,10 @@ audio.addEventListener('play', () => {
 
 audio.addEventListener('pause', () => {
   if (isSwitchingTrack) return;
+  pausedAtTimestamp = Date.now();
+  if (Number.isFinite(audio.currentTime) && audio.currentTime > 0) {
+    pausedPosition = audio.currentTime;
+  }
   updatePlayPauseIcons();
   if ('mediaSession' in navigator) {
     navigator.mediaSession.playbackState = 'paused';
@@ -1896,7 +1948,7 @@ function updateNetworkBadge() {
   const pill = document.getElementById('network-status');
   const label = document.getElementById('network-label');
   pill.classList.toggle('is-offline', !navigator.onLine);
-  label.textContent = 'v6';
+  label.textContent = 'v7';
 }
 
 window.addEventListener('online', updateNetworkBadge);
