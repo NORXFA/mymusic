@@ -430,9 +430,21 @@ function parseLyrics(raw) {
   return plain;
 }
 
+function pickVibrantSpotifyColor(r, g, b) {
+  // Normalize to a rich, saturated mid-bright tone so white text & dark upcoming text both pop
+  const max = Math.max(r, g, b) || 1;
+  const min = Math.min(r, g, b);
+  if (max - min < 18) return '#1565c0'; // crisp Spotify cobalt fallback for grayscale art
+  const scale = 195 / max;
+  const nr = Math.min(225, Math.max(20, Math.round(r * scale)));
+  const ng = Math.min(225, Math.max(20, Math.round(g * scale)));
+  const nb = Math.min(225, Math.max(20, Math.round(b * scale)));
+  return `rgb(${nr}, ${ng}, ${nb})`;
+}
+
 function extractAuroraPalette(dataUrl) {
   return new Promise((resolve) => {
-    const fallback = ['#294c60', '#182b3a', '#4a3f28'];
+    const fallback = ['#294c60', '#182b3a', '#4a3f28', '#1565c0'];
     if (!dataUrl) {
       resolve(fallback);
       return;
@@ -470,7 +482,9 @@ function extractAuroraPalette(dataUrl) {
           b = Math.min(255, Math.max(0, Math.round(mid + (b - mid) * 1.35)));
           return `rgb(${r}, ${g}, ${b})`;
         });
-        resolve(colors);
+        const firstValid = buckets.find((b) => b.length > 0);
+        const cardColor = firstValid ? pickVibrantSpotifyColor(...firstValid[Math.floor(firstValid.length / 2)]) : '#1565c0';
+        resolve([...colors, cardColor]);
       } catch (_) {
         resolve(fallback);
       }
@@ -528,7 +542,13 @@ const npLyricsToggleBtn = document.getElementById('np-lyrics-toggle');
 const npVinylBtn = document.getElementById('np-vinyl-btn');
 const npSleepBtn = document.getElementById('np-sleep-btn');
 const sleepBadgeEl = document.getElementById('sleep-badge');
-const npLyricsWrapEl = document.getElementById('np-lyrics-wrap');
+const lyricsModalEl = document.getElementById('lyrics-modal');
+const npScrollShellEl = document.getElementById('np-scroll-shell');
+const slcPreviewLinesEl = document.getElementById('slc-preview-lines');
+const lmSeekEl = document.getElementById('lm-seek');
+const lmCurrentTimeEl = document.getElementById('lm-current-time');
+const lmDurationEl = document.getElementById('lm-duration');
+const lmPlayBtn = document.getElementById('lm-play-btn');
 const npLyricsScrollEl = document.getElementById('np-lyrics-scroll');
 const npLyricsEmptyEl = document.getElementById('np-lyrics-empty');
 
@@ -739,7 +759,8 @@ function updateActiveTrackHighlight() {
 function updatePlayPauseIcons() {
   const playing = !audio.paused && !audio.ended;
   nowPlayingEl.classList.toggle('is-paused', !playing);
-  [miniPlayBtn, npPlayBtn].forEach((btn) => {
+  lyricsModalEl.classList.toggle('is-paused', !playing);
+  [miniPlayBtn, npPlayBtn, lmPlayBtn].forEach((btn) => {
     btn.querySelector('.icon-play').classList.toggle('hidden', playing);
     btn.querySelector('.icon-pause').classList.toggle('hidden', !playing);
   });
@@ -749,20 +770,31 @@ function renderLyricsForTrack(track) {
   currentParsedLyrics = parseLyrics(track.lyricsText);
   lastActiveLyricIdx = -1;
   npLyricsScrollEl.innerHTML = '';
+  npLyricsScrollEl.scrollTop = 0;
+  slcPreviewLinesEl.innerHTML = '';
 
   if (currentParsedLyrics.length === 0) {
     npLyricsScrollEl.classList.add('hidden');
     npLyricsEmptyEl.classList.remove('hidden');
+    slcPreviewLinesEl.innerHTML = '<div class="slc-line is-muted">Chưa có lời bài hát — bấm + .lrc để thêm</div>';
     return;
   }
 
   npLyricsEmptyEl.classList.add('hidden');
   npLyricsScrollEl.classList.remove('hidden');
 
+  // Populate 4-line Spotify Lyrics Preview Card
+  currentParsedLyrics.slice(0, 4).forEach((line, idx) => {
+    const div = document.createElement('div');
+    div.className = 'slc-line' + (idx === 3 ? ' is-muted' : '');
+    div.textContent = line.text;
+    slcPreviewLinesEl.appendChild(div);
+  });
+
   const frag = document.createDocumentFragment();
   currentParsedLyrics.forEach((line, idx) => {
     const p = document.createElement('div');
-    p.className = 'lyric-line';
+    p.className = 'lyric-line' + (line.time === null ? ' is-plain' : '');
     p.dataset.idx = String(idx);
     p.textContent = line.text;
     if (line.time !== null) {
@@ -779,7 +811,7 @@ function renderLyricsForTrack(track) {
 }
 
 function syncLyricsScroll(currentTime) {
-  if (!showLyricsView || currentParsedLyrics.length === 0) return;
+  if (currentParsedLyrics.length === 0) return;
   if (currentParsedLyrics[0].time === null) return;
 
   let activeIdx = -1;
@@ -795,14 +827,15 @@ function syncLyricsScroll(currentTime) {
     lastActiveLyricIdx = activeIdx;
     const nodes = npLyricsScrollEl.querySelectorAll('.lyric-line');
     nodes.forEach((n, idx) => {
-      const isCur = idx === activeIdx;
-      const isNear = Math.abs(idx - activeIdx) === 1;
-      n.classList.toggle('is-current', isCur);
-      n.classList.toggle('is-near', isNear);
-      if (isCur) {
+      n.classList.toggle('is-current', idx === activeIdx);
+      n.classList.toggle('is-past', activeIdx >= 0 && idx < activeIdx);
+      if (idx === activeIdx && showLyricsView) {
         n.scrollIntoView({ behavior: 'smooth', block: 'center' });
       }
     });
+    if (activeIdx === -1 && showLyricsView) {
+      npLyricsScrollEl.scrollTop = 0;
+    }
   }
 }
 
@@ -821,10 +854,16 @@ async function updateNowPlayingUI(track) {
 
   renderLyricsForTrack(track);
 
-  const [c1, c2, c3] = await extractAuroraPalette(track.coverDataUrl);
+  document.getElementById('lm-title').textContent = track.title;
+  document.getElementById('lm-artist').textContent = track.artist;
+  lmDurationEl.textContent = formatTime(track.duration);
+
+  const [c1, c2, c3, cardColor] = await extractAuroraPalette(track.coverDataUrl);
   nowPlayingEl.style.setProperty('--c1', c1);
   nowPlayingEl.style.setProperty('--c2', c2);
   nowPlayingEl.style.setProperty('--c3', c3);
+  nowPlayingEl.style.setProperty('--lyric-card-bg', cardColor);
+  lyricsModalEl.style.setProperty('--lyric-card-bg', cardColor);
 }
 
 function updateModeButtons() {
@@ -1501,6 +1540,7 @@ async function renderWrapped() {
 // 9. Events, Gestures & Init
 // ============================
 function openNowPlaying() {
+  npScrollShellEl.scrollTop = 0;
   modalLockUntil = Date.now() + 320;
   nowPlayingEl.style.transform = '';
   nowPlayingEl.classList.add('is-entering');
@@ -1553,6 +1593,9 @@ audio.addEventListener('timeupdate', () => {
     npSeekEl.value = pct;
     npCurrentTimeEl.textContent = formatTime(audio.currentTime);
     npDurationEl.textContent = formatTime(audio.duration);
+    lmSeekEl.value = pct;
+    lmCurrentTimeEl.textContent = formatTime(audio.currentTime);
+    lmDurationEl.textContent = formatTime(audio.duration);
   }
 
   if (Math.floor(audio.currentTime) % 3 === 0) {
@@ -1610,15 +1653,40 @@ document.getElementById('mini-player-open').addEventListener('click', (e) => {
 
 document.getElementById('np-collapse-btn').addEventListener('click', closeNowPlaying);
 
-npLyricsToggleBtn.addEventListener('click', () => {
-  showLyricsView = !showLyricsView;
-  npLyricsToggleBtn.classList.toggle('active', showLyricsView);
-  npArtworkWrapEl.classList.toggle('hidden', showLyricsView);
-  npLyricsWrapEl.classList.toggle('hidden', !showLyricsView);
-  if (showLyricsView) {
-    lastActiveLyricIdx = -1;
-    syncLyricsScroll(audio.currentTime || 0);
+function openLyricsModal() {
+  showLyricsView = true;
+  lyricsModalEl.classList.remove('hidden');
+  lyricsModalEl.setAttribute('aria-hidden', 'false');
+  lastActiveLyricIdx = -99;
+  npLyricsScrollEl.scrollTop = 0;
+  syncLyricsScroll(audio.currentTime || 0);
+}
+
+function closeLyricsModal() {
+  showLyricsView = false;
+  lyricsModalEl.classList.add('hidden');
+  lyricsModalEl.setAttribute('aria-hidden', 'true');
+}
+
+npLyricsToggleBtn.addEventListener('click', openLyricsModal);
+document.getElementById('slc-open-btn').addEventListener('click', openLyricsModal);
+document.getElementById('lm-close-btn').addEventListener('click', closeLyricsModal);
+lmPlayBtn.addEventListener('click', togglePlayPause);
+
+lmSeekEl.addEventListener('input', () => {
+  isSeeking = true;
+  if (Number.isFinite(audio.duration)) {
+    const target = (parseFloat(lmSeekEl.value) / 100) * audio.duration;
+    lmCurrentTimeEl.textContent = formatTime(target);
   }
+});
+
+lmSeekEl.addEventListener('change', () => {
+  if (Number.isFinite(audio.duration)) {
+    audio.currentTime = (parseFloat(lmSeekEl.value) / 100) * audio.duration;
+    syncMediaPositionState();
+  }
+  isSeeking = false;
 });
 
 npVinylBtn.addEventListener('click', () => {
@@ -1708,7 +1776,7 @@ trackListContainerEl.addEventListener('scroll', () => {
   let dy = 0;
 
   nowPlayingEl.addEventListener('touchstart', (e) => {
-    if (e.target.closest('.np-lyrics-scroll') || e.target.closest('.np-seek')) return;
+    if (npScrollShellEl.scrollTop > 2 || e.target.closest('.np-seek')) return;
     startY = e.touches[0].clientY;
     dragging = true;
     dy = 0;
@@ -1781,7 +1849,7 @@ function updateNetworkBadge() {
   const pill = document.getElementById('network-status');
   const label = document.getElementById('network-label');
   pill.classList.toggle('is-offline', !navigator.onLine);
-  label.textContent = 'v4.1';
+  label.textContent = 'v5';
 }
 
 window.addEventListener('online', updateNetworkBadge);

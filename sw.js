@@ -1,4 +1,4 @@
-const CACHE_NAME = 'norxfa-pwa-v4.1';
+const CACHE_NAME = 'norxfa-pwa-v5';
 const ASSETS = [
   './',
   './index.html',
