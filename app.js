@@ -538,7 +538,6 @@ const nowPlayingEl = document.getElementById('now-playing');
 const npArtworkWrapEl = document.getElementById('np-artwork-wrap');
 const npArtFrameEl = document.getElementById('np-art-frame');
 const npArtworkEl = document.getElementById('np-artwork');
-const npLyricsToggleBtn = document.getElementById('np-lyrics-toggle');
 const npVinylBtn = document.getElementById('np-vinyl-btn');
 const npSleepBtn = document.getElementById('np-sleep-btn');
 const sleepBadgeEl = document.getElementById('sleep-badge');
@@ -591,6 +590,7 @@ let isTogglingPlay = false;
 let isSwitchingTrack = false;
 let trackStartedAt = 0;
 let modalLockUntil = 0;
+let shouldBePlaying = false;
 
 let showLyricsView = false;
 let currentParsedLyrics = [];
@@ -893,8 +893,11 @@ function refillShuffleBag(excludeIndex = -1) {
 }
 
 function createTrackObjectUrl(track) {
-  if (currentObjectUrl) {
-    URL.revokeObjectURL(currentObjectUrl);
+  const prevUrl = currentObjectUrl;
+  if (prevUrl) {
+    setTimeout(() => {
+      try { URL.revokeObjectURL(prevUrl); } catch (_) {}
+    }, 1500);
     currentObjectUrl = null;
   }
   const blob =
@@ -1003,20 +1006,23 @@ async function playTrack(index, recordHistory = true, autoPlay = true) {
   localStorage.setItem('norxfa_last_track_id', String(track.id));
   localStorage.setItem('norxfa_last_time', '0');
 
-  audio.pause();
-  audio.src = createTrackObjectUrl(track);
-  audio.load();
+  if (!autoPlay) {
+    shouldBePlaying = false;
+    audio.pause();
+  } else {
+    shouldBePlaying = true;
+    if ('mediaSession' in navigator) {
+      navigator.mediaSession.playbackState = 'playing';
+    }
+  }
 
+  audio.src = createTrackObjectUrl(track);
   updateNowPlayingUI(track);
   updateMediaSession(track);
   updateActiveTrackHighlight();
 
-  await waitCanPlay(360);
-  try {
-    audio.currentTime = 0;
-  } catch (_) {}
-
   if (!autoPlay) {
+    await waitCanPlay(360);
     isSwitchingTrack = false;
     updatePlayPauseIcons();
     return;
@@ -1027,12 +1033,19 @@ async function playTrack(index, recordHistory = true, autoPlay = true) {
     updatePlayPauseIcons();
     syncMediaPositionState();
   } catch (err) {
-    console.warn('Playback blocked or failed:', err);
-    updatePlayPauseIcons();
+    console.warn('Playback blocked or retrying on canplay:', err);
+    await waitCanPlay(500);
+    try {
+      await audio.play();
+      updatePlayPauseIcons();
+      syncMediaPositionState();
+    } catch (_) {
+      updatePlayPauseIcons();
+    }
   } finally {
     setTimeout(() => {
       isSwitchingTrack = false;
-    }, 350);
+    }, 450);
   }
 }
 
@@ -1051,8 +1064,10 @@ async function togglePlayPause() {
   isTogglingPlay = true;
   try {
     if (audio.paused) {
+      shouldBePlaying = true;
       await safeResumeAudio();
     } else {
+      shouldBePlaying = false;
       audio.pause();
       updatePlayPauseIcons();
       syncMediaPositionState();
@@ -1142,8 +1157,9 @@ function setupMediaSessionHandlers() {
   if (!('mediaSession' in navigator)) return;
 
   const handlers = [
-    ['play', () => safeResumeAudio().catch(() => {})],
+    ['play', () => { shouldBePlaying = true; safeResumeAudio().catch(() => {}); }],
     ['pause', () => {
+      shouldBePlaying = false;
       audio.pause();
       updatePlayPauseIcons();
       syncMediaPositionState();
@@ -1569,9 +1585,24 @@ audio.addEventListener('play', () => {
 });
 
 audio.addEventListener('pause', () => {
+  if (isSwitchingTrack) return;
   updatePlayPauseIcons();
   if ('mediaSession' in navigator) {
     navigator.mediaSession.playbackState = 'paused';
+  }
+});
+
+audio.addEventListener('loadedmetadata', () => {
+  syncMediaPositionState();
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && shouldBePlaying && audio.paused && currentIndex >= 0) {
+    if (Number.isFinite(audio.duration) && audio.duration > 1 && audio.currentTime >= audio.duration - 0.5) {
+      playNext(true);
+    } else {
+      safeResumeAudio().catch(() => {});
+    }
   }
 });
 
@@ -1668,8 +1699,14 @@ function closeLyricsModal() {
   lyricsModalEl.setAttribute('aria-hidden', 'true');
 }
 
-npLyricsToggleBtn.addEventListener('click', openLyricsModal);
-document.getElementById('slc-open-btn').addEventListener('click', openLyricsModal);
+document.getElementById('slc-open-btn').addEventListener('click', (e) => {
+  e.stopPropagation();
+  openLyricsModal();
+});
+document.getElementById('spotify-lyric-card').addEventListener('click', (e) => {
+  if (e.target.closest('.slc-add-lrc') || e.target.closest('#lrc-single-input')) return;
+  openLyricsModal();
+});
 document.getElementById('lm-close-btn').addEventListener('click', closeLyricsModal);
 lmPlayBtn.addEventListener('click', togglePlayPause);
 
@@ -1771,12 +1808,14 @@ trackListContainerEl.addEventListener('scroll', () => {
 
 // Real-time finger-tracking swipe-down on Now Playing
 (function setupSwipeAndInstall() {
+  let startX = 0;
   let startY = 0;
   let dragging = false;
   let dy = 0;
 
   nowPlayingEl.addEventListener('touchstart', (e) => {
-    if (npScrollShellEl.scrollTop > 2 || e.target.closest('.np-seek')) return;
+    if (npScrollShellEl.scrollTop > 2 || e.target.closest('.np-seek') || e.target.closest('.spotify-lyric-card')) return;
+    startX = e.touches[0].clientX;
     startY = e.touches[0].clientY;
     dragging = true;
     dy = 0;
@@ -1785,9 +1824,16 @@ trackListContainerEl.addEventListener('scroll', () => {
 
   nowPlayingEl.addEventListener('touchmove', (e) => {
     if (!dragging) return;
+    const dx = e.touches[0].clientX - startX;
     dy = Math.max(0, e.touches[0].clientY - startY);
-    if (dy > 6) {
-      nowPlayingEl.style.transform = `translateY(${dy}px)`;
+    if (Math.abs(dx) > Math.abs(dy) && dy < 26) {
+      dragging = false;
+      nowPlayingEl.style.transform = '';
+      return;
+    }
+    if (dy > 26) {
+      const damped = (dy - 26) * 0.65;
+      nowPlayingEl.style.transform = `translateY(${damped}px)`;
     }
   }, { passive: true });
 
@@ -1795,7 +1841,8 @@ trackListContainerEl.addEventListener('scroll', () => {
     if (!dragging) return;
     dragging = false;
     nowPlayingEl.style.transition = '';
-    if (dy > 110) {
+    const dismissThreshold = Math.max(185, window.innerHeight * 0.24);
+    if (dy > dismissThreshold) {
       closeNowPlaying();
     } else {
       nowPlayingEl.style.transform = '';
@@ -1849,7 +1896,7 @@ function updateNetworkBadge() {
   const pill = document.getElementById('network-status');
   const label = document.getElementById('network-label');
   pill.classList.toggle('is-offline', !navigator.onLine);
-  label.textContent = 'v5';
+  label.textContent = 'v6';
 }
 
 window.addEventListener('online', updateNetworkBadge);
