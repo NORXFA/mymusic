@@ -512,7 +512,27 @@ function showToast(msg) {
 // ============================
 // 4. Player State & Elements
 // ============================
-const audio = document.getElementById('audio-player');
+let audio = document.getElementById('audio-player');
+let standbyAudio = new Audio();
+standbyAudio.preload = 'auto';
+standbyAudio.setAttribute('playsinline', '');
+let standbyUnlocked = false;
+const SILENT_WAV = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+
+function unlockStandbyAudio() {
+  if (standbyUnlocked) return;
+  standbyUnlocked = true;
+  try {
+    standbyAudio.src = SILENT_WAV;
+    const p = standbyAudio.play();
+    if (p && p.then) {
+      p.then(() => {
+        standbyAudio.pause();
+        standbyAudio.removeAttribute('src');
+      }).catch(() => {});
+    }
+  } catch (_) {}
+}
 const topHeaderEl = document.getElementById('top-header');
 const trackListContainerEl = document.getElementById('track-list-container');
 const trackListEl = document.getElementById('track-list');
@@ -951,88 +971,78 @@ function syncMediaPositionState() {
   } catch (_) {}
 }
 
-function rebindAndPlayAt(track, resumeAt) {
+function rebindAndPlayAt(track, resumeAt, swapElement = true) {
   isSwitchingTrack = true;
-  audio.src = createTrackObjectUrl(track);
+  if (swapElement && standbyUnlocked) {
+    const prevEl = audio;
+    audio = standbyAudio;
+    standbyAudio = prevEl;
+    try {
+      standbyAudio.pause();
+      standbyAudio.removeAttribute('src');
+      standbyAudio.load();
+    } catch (_) {}
+  }
 
+  const targetEl = audio;
+  targetEl.muted = false;
+  targetEl.volume = 1;
+  targetEl.src = createTrackObjectUrl(track);
+  targetEl.load();
+
+  let seekApplied = false;
   const applySeek = () => {
-    if (resumeAt > 0 && Number.isFinite(audio.duration)) {
+    if (seekApplied || targetEl !== audio) return;
+    if (resumeAt > 0 && Number.isFinite(targetEl.duration)) {
+      seekApplied = true;
       try {
-        audio.currentTime = Math.min(resumeAt, Math.max(0, audio.duration - 0.25));
+        targetEl.currentTime = Math.min(resumeAt, Math.max(0, targetEl.duration - 0.25));
       } catch (_) {}
     }
     syncMediaPositionState();
   };
 
-  if (audio.readyState >= 1) {
-    applySeek();
-  } else {
-    audio.addEventListener('loadedmetadata', applySeek, { once: true });
-  }
+  targetEl.addEventListener('canplay', applySeek, { once: true });
+  targetEl.addEventListener('loadedmetadata', applySeek, { once: true });
 
-  const playPromise = audio.play();
+  const playPromise = targetEl.play();
   setTimeout(() => {
     isSwitchingTrack = false;
-  }, 400);
+  }, 450);
   return playPromise;
 }
 
 async function safeResumeAudio() {
   if (currentIndex < 0 || !tracks[currentIndex]) return;
+  unlockStandbyAudio();
   const track = tracks[currentIndex];
   const currentPos = Number.isFinite(audio.currentTime) && audio.currentTime > 0 ? audio.currentTime : 0;
   const resumeAt = currentPos || pausedPosition || 0;
-  const pausedDuration = pausedAtTimestamp > 0 ? Date.now() - pausedAtTimestamp : 0;
-  const needsFreshRoute = Boolean(audio.error || audio.readyState < 2 || !audio.src || pausedDuration > 2000);
 
-  if (needsFreshRoute) {
-    try {
-      await rebindAndPlayAt(track, resumeAt);
-      pausedAtTimestamp = 0;
-      updatePlayPauseIcons();
-      syncMediaPositionState();
-      return;
-    } catch (err) {
-      console.warn('Fresh route resume retry:', err);
-      await waitCanPlay(450);
-      try {
-        await audio.play();
-        pausedAtTimestamp = 0;
-        updatePlayPauseIcons();
-        syncMediaPositionState();
-      } catch (_) {}
-      return;
-    }
-  }
-
+  // Always rebind onto fresh Audio element + fresh blob URL after any pause
+  // so iOS Lock Screen & Bluetooth A2DP never play silently with advancing timer
   try {
-    await audio.play();
+    await rebindAndPlayAt(track, resumeAt, true);
     pausedAtTimestamp = 0;
     updatePlayPauseIcons();
     syncMediaPositionState();
   } catch (err) {
-    console.warn('Direct resume failed, rebinding blob:', err);
-    await rebindAndPlayAt(track, resumeAt);
-    pausedAtTimestamp = 0;
-    updatePlayPauseIcons();
-    syncMediaPositionState();
-    return;
-  }
-
-  // Recovery check without readyState < 3 trap (iOS keeps readyState=4 even when CoreAudio dropped)
-  const checkTime = audio.currentTime;
-  setTimeout(async () => {
-    if (shouldBePlaying && !audio.paused && Math.abs(audio.currentTime - checkTime) < 0.05 && tracks[currentIndex]) {
-      try {
-        await rebindAndPlayAt(tracks[currentIndex], resumeAt);
-        updatePlayPauseIcons();
-      } catch (_) {}
+    console.warn('Resume retry on canplay:', err);
+    await waitCanPlay(500);
+    try {
+      await audio.play();
+      pausedAtTimestamp = 0;
+      updatePlayPauseIcons();
+      syncMediaPositionState();
+    } catch (_) {
+      updatePlayPauseIcons();
     }
-  }, 450);
+  }
 }
 
 async function playTrack(index, recordHistory = true, autoPlay = true) {
   if (index < 0 || index >= tracks.length) return;
+  if (autoPlay) unlockStandbyAudio();
 
   if (recordHistory && currentIndex >= 0 && currentIndex !== index) {
     playHistory.push(currentIndex);
@@ -1625,28 +1635,35 @@ function closeNowPlaying() {
   }, 320);
 }
 
-audio.addEventListener('play', () => {
-  updatePlayPauseIcons();
-  if ('mediaSession' in navigator) {
-    navigator.mediaSession.playbackState = 'playing';
-  }
-});
-
-audio.addEventListener('pause', () => {
-  if (isSwitchingTrack) return;
-  pausedAtTimestamp = Date.now();
-  if (Number.isFinite(audio.currentTime) && audio.currentTime > 0) {
-    pausedPosition = audio.currentTime;
-  }
-  updatePlayPauseIcons();
-  if ('mediaSession' in navigator) {
-    navigator.mediaSession.playbackState = 'paused';
-  }
-});
-
-audio.addEventListener('loadedmetadata', () => {
-  syncMediaPositionState();
-});
+function bindAudioElement(el) {
+  el.addEventListener('play', () => {
+    if (el !== audio) return;
+    updatePlayPauseIcons();
+    if ('mediaSession' in navigator) {
+      navigator.mediaSession.playbackState = 'playing';
+    }
+  });
+  
+  el.addEventListener('pause', () => {
+    if (el !== audio) return;
+    if (isSwitchingTrack) return;
+    pausedAtTimestamp = Date.now();
+    if (Number.isFinite(audio.currentTime) && audio.currentTime > 0) {
+      pausedPosition = audio.currentTime;
+    }
+    updatePlayPauseIcons();
+    if ('mediaSession' in navigator) {
+      navigator.mediaSession.playbackState = 'paused';
+    }
+  });
+  
+  el.addEventListener('loadedmetadata', () => {
+    if (el !== audio) return;
+    syncMediaPositionState();
+  });
+}
+bindAudioElement(audio);
+bindAudioElement(standbyAudio);
 
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && shouldBePlaying && audio.paused && currentIndex >= 0) {
@@ -1948,7 +1965,7 @@ function updateNetworkBadge() {
   const pill = document.getElementById('network-status');
   const label = document.getElementById('network-label');
   pill.classList.toggle('is-offline', !navigator.onLine);
-  label.textContent = 'v7';
+  label.textContent = 'v8';
 }
 
 window.addEventListener('online', updateNetworkBadge);
