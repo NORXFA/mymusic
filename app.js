@@ -946,6 +946,14 @@ function updateMediaSession(track) {
   });
 }
 
+function ensurePlaybackAudioSession() {
+  try {
+    if ('audioSession' in navigator && navigator.audioSession) {
+      navigator.audioSession.type = 'playback';
+    }
+  } catch (_) {}
+}
+
 function syncMediaPositionState() {
   if (!('mediaSession' in navigator) || !navigator.mediaSession.setPositionState) return;
   if (!Number.isFinite(audio.duration) || audio.duration <= 0) return;
@@ -960,6 +968,7 @@ function syncMediaPositionState() {
 
 async function safeResumeAudio() {
   if (currentIndex < 0 || !tracks[currentIndex]) return;
+  ensurePlaybackAudioSession();
   const track = tracks[currentIndex];
   const currentPos = Number.isFinite(audio.currentTime) && audio.currentTime > 0 ? audio.currentTime : 0;
   const resumeAt = currentPos || pausedPosition || 0;
@@ -998,6 +1007,7 @@ async function safeResumeAudio() {
 
 async function playTrack(index, recordHistory = true, autoPlay = true) {
   if (index < 0 || index >= tracks.length) return;
+  ensurePlaybackAudioSession();
 
   if (recordHistory && currentIndex >= 0 && currentIndex !== index) {
     playHistory.push(currentIndex);
@@ -1919,7 +1929,7 @@ function updateNetworkBadge() {
   const pill = document.getElementById('network-status');
   const label = document.getElementById('network-label');
   pill.classList.toggle('is-offline', !navigator.onLine);
-  label.textContent = 'v9';
+  label.textContent = 'v10';
 }
 
 window.addEventListener('online', updateNetworkBadge);
@@ -1960,6 +1970,7 @@ async function init() {
     });
   }
 
+  ensurePlaybackAudioSession();
   setupMediaSessionHandlers();
   updateModeButtons();
   updateNetworkBadge();
