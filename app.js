@@ -580,7 +580,8 @@ let isShuffle = localStorage.getItem('mymusic_shuffle') === 'true';
 let repeatMode = localStorage.getItem('mymusic_repeat') || 'all';
 let isVinylMode = localStorage.getItem('norxfa_vinyl') === 'true';
 let favFilterOnly = false;
-let shuffleBag = [];
+let shuffleBagIds = JSON.parse(localStorage.getItem('norxfa_shuffle_bag_ids') || '[]');
+let shuffleRecentIds = JSON.parse(localStorage.getItem('norxfa_shuffle_recent_ids') || '[]');
 let queueIds = [];
 let playHistory = [];
 let isSeeking = false;
@@ -915,16 +916,112 @@ function updateModeButtons() {
 // ============================
 // 6. Bulletproof iOS Playback Engine
 // ============================
+function secureRandomInt(maxExclusive) {
+  if (maxExclusive <= 1) return 0;
+  if (window.crypto && window.crypto.getRandomValues) {
+    const buf = new Uint32Array(1);
+    window.crypto.getRandomValues(buf);
+    return buf[0] % maxExclusive;
+  }
+  return Math.floor(Math.random() * maxExclusive);
+}
+
+function cryptoShuffleArray(arr) {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = secureRandomInt(i + 1);
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+function saveShuffleState() {
+  localStorage.setItem('norxfa_shuffle_bag_ids', JSON.stringify(shuffleBagIds));
+  localStorage.setItem('norxfa_shuffle_recent_ids', JSON.stringify(shuffleRecentIds.slice(0, 25)));
+}
+
+function markTrackPlayedInShuffle(trackId) {
+  if (trackId == null) return;
+  shuffleBagIds = shuffleBagIds.filter((id) => id !== trackId);
+  shuffleRecentIds = [trackId, ...shuffleRecentIds.filter((id) => id !== trackId)].slice(0, 25);
+  saveShuffleState();
+}
+
+function spreadSameArtist(orderedTracks) {
+  // Reorder gently so the same artist doesn't play back-to-back
+  const result = [];
+  const pool = [...orderedTracks];
+  while (pool.length > 0) {
+    const prevArtist = result.length > 0 ? String(result[result.length - 1].artist || '').trim().toLowerCase() : '';
+    let pickIdx = pool.findIndex((t) => String(t.artist || '').trim().toLowerCase() !== prevArtist);
+    if (pickIdx === -1) pickIdx = 0;
+    result.push(pool.splice(pickIdx, 1)[0]);
+  }
+  return result;
+}
+
 function refillShuffleBag(excludeIndex = -1) {
-  const pool = [];
-  for (let i = 0; i < tracks.length; i++) {
-    if (i !== excludeIndex) pool.push(i);
+  const excludeId = excludeIndex >= 0 && tracks[excludeIndex] ? tracks[excludeIndex].id : null;
+  const recentWindow = Math.min(Math.max(2, Math.floor(tracks.length * 0.25)), 12);
+  const recentSet = new Set(shuffleRecentIds.slice(0, recentWindow));
+
+  const freshTracks = [];
+  const recentlyPlayedTracks = [];
+
+  for (const t of tracks) {
+    if (t.id === excludeId) continue;
+    if (recentSet.has(t.id)) {
+      recentlyPlayedTracks.push(t);
+    } else {
+      freshTracks.push(t);
+    }
   }
-  for (let i = pool.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [pool[i], pool[j]] = [pool[j], pool[i]];
+
+  // Fresh tracks come FIRST, recently played go to the END so a new cycle never feels repeated
+  cryptoShuffleArray(freshTracks);
+  cryptoShuffleArray(recentlyPlayedTracks);
+  const combined = spreadSameArtist([...freshTracks, ...recentlyPlayedTracks]);
+  // Store reversed because we pop() from the end
+  shuffleBagIds = combined.map((t) => t.id).reverse();
+  saveShuffleState();
+}
+
+function syncShuffleBagWithLibrary() {
+  const validIds = new Set(tracks.map((t) => t.id));
+  shuffleBagIds = shuffleBagIds.filter((id) => validIds.has(id));
+  shuffleRecentIds = shuffleRecentIds.filter((id) => validIds.has(id));
+  // Add any newly imported tracks into random positions inside the existing bag
+  const inBag = new Set(shuffleBagIds);
+  const currentId = currentIndex >= 0 && tracks[currentIndex] ? tracks[currentIndex].id : null;
+  const missing = tracks.filter((t) => !inBag.has(t.id) && t.id !== currentId);
+  if (missing.length > 0 && shuffleBagIds.length > 0) {
+    for (const t of missing) {
+      const insertAt = secureRandomInt(shuffleBagIds.length + 1);
+      shuffleBagIds.splice(insertAt, 0, t.id);
+    }
   }
-  shuffleBag = pool;
+  saveShuffleState();
+}
+
+function popNextShuffleIndex() {
+  syncShuffleBagWithLibrary();
+  while (shuffleBagIds.length > 0) {
+    const nextId = shuffleBagIds.pop();
+    const idx = tracks.findIndex((t) => t.id === nextId);
+    if (idx !== -1 && idx !== currentIndex) {
+      saveShuffleState();
+      return idx;
+    }
+  }
+  refillShuffleBag(currentIndex);
+  while (shuffleBagIds.length > 0) {
+    const nextId = shuffleBagIds.pop();
+    const idx = tracks.findIndex((t) => t.id === nextId);
+    if (idx !== -1 && idx !== currentIndex) {
+      saveShuffleState();
+      return idx;
+    }
+  }
+  return tracks.length > 1 ? (currentIndex + 1) % tracks.length : 0;
 }
 
 function createTrackObjectUrl(track) {
@@ -1067,6 +1164,7 @@ async function playTrack(index, recordHistory = true, autoPlay = true) {
   localStorage.setItem('norxfa_recent_ids', JSON.stringify(recentTrackIds));
   localStorage.setItem('norxfa_last_track_id', String(track.id));
   localStorage.setItem('norxfa_last_time', '0');
+  markTrackPlayedInShuffle(track.id);
 
   if (!autoPlay) {
     shouldBePlaying = false;
@@ -1124,8 +1222,7 @@ async function togglePlayPause() {
   if (tracks.length === 0 || isTogglingPlay) return;
   if (currentIndex === -1) {
     if (isShuffle) {
-      refillShuffleBag();
-      playTrack(shuffleBag.length ? shuffleBag.pop() : 0);
+      playTrack(popNextShuffleIndex());
     } else {
       playTrack(0);
     }
@@ -1182,18 +1279,14 @@ function playNext(auto = false) {
   }
 
   if (isShuffle && tracks.length > 1) {
-    if (shuffleBag.length === 0) {
-      if (auto && repeatMode === 'off') {
-        updatePlayPauseIcons();
-        return;
-      }
-      refillShuffleBag(currentIndex);
-    }
-    const nextIdx = shuffleBag.pop();
-    if (nextIdx !== undefined) {
-      playTrack(nextIdx);
+    syncShuffleBagWithLibrary();
+    if (shuffleBagIds.length === 0 && auto && repeatMode === 'off') {
+      updatePlayPauseIcons();
       return;
     }
+    const nextIdx = popNextShuffleIndex();
+    playTrack(nextIdx);
+    return;
   }
 
   const nextIdx = currentIndex + 1;
@@ -1451,7 +1544,7 @@ fileInputEl.addEventListener('change', async (e) => {
   }
 
   fileInputEl.value = '';
-  if (isShuffle) refillShuffleBag(currentIndex);
+  if (isShuffle) syncShuffleBagWithLibrary();
   renderLibrary();
 
   if (currentIndex >= 0 && tracks[currentIndex]) {
@@ -1528,7 +1621,7 @@ async function handleDeleteTrack(id) {
     currentIndex--;
   }
 
-  if (isShuffle) refillShuffleBag(currentIndex);
+  if (isShuffle) syncShuffleBagWithLibrary();
   renderLibrary();
   showToast('Đã xóa bài hát');
 }
@@ -1968,10 +2061,15 @@ npNextBtn.addEventListener('click', () => playNext(false));
 function toggleShuffle() {
   isShuffle = !isShuffle;
   localStorage.setItem('mymusic_shuffle', String(isShuffle));
-  if (isShuffle) refillShuffleBag(currentIndex);
-  else shuffleBag = [];
+  if (isShuffle) {
+    refillShuffleBag(currentIndex);
+    showToast('Đã bật ngẫu nhiên thông minh');
+  } else {
+    shuffleBagIds = [];
+    saveShuffleState();
+    showToast('Đã tắt phát ngẫu nhiên');
+  }
   updateModeButtons();
-  showToast(isShuffle ? 'Đã bật phát ngẫu nhiên' : 'Đã tắt phát ngẫu nhiên');
 }
 
 shuffleBtn.addEventListener('click', toggleShuffle);
@@ -1992,8 +2090,8 @@ playAllBtn.addEventListener('click', () => {
     return;
   }
   if (isShuffle) {
-    refillShuffleBag();
-    playTrack(shuffleBag.length ? shuffleBag.pop() : 0);
+    refillShuffleBag(currentIndex);
+    playTrack(popNextShuffleIndex());
   } else {
     playTrack(0);
   }
@@ -2100,7 +2198,7 @@ function updateNetworkBadge() {
   const pill = document.getElementById('network-status');
   const label = document.getElementById('network-label');
   pill.classList.toggle('is-offline', !navigator.onLine);
-  label.textContent = 'v12';
+  label.textContent = 'v13';
 }
 
 window.addEventListener('online', updateNetworkBadge);
@@ -2148,7 +2246,10 @@ async function init() {
 
   tracks = await getAllTracks();
   const removedDups = await deduplicateExistingTracks();
-  if (isShuffle) refillShuffleBag();
+  if (isShuffle) {
+    syncShuffleBagWithLibrary();
+    if (shuffleBagIds.length === 0) refillShuffleBag(currentIndex);
+  }
   renderLibrary();
   if (removedDups > 0) {
     showToast(`Đã tự gộp ${removedDups} bài bị trùng`);
