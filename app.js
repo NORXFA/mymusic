@@ -1265,6 +1265,94 @@ function setupMediaSessionHandlers() {
 // ============================
 // 7. File Import, Action Sheet & Favorites
 // ============================
+function normalizeDupText(str) {
+  return String(str || '')
+    .toLowerCase()
+    .replace(/\s+\(\d+\)$/, '')
+    .replace(/\s+-\s+copy(\s+\d+)?$/i, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function normalizeBaseFilename(name) {
+  const noExt = String(name || '').replace(/\.[^/.]+$/, '');
+  return normalizeDupText(noExt);
+}
+
+function findMatchingExistingTrack(list, candidate) {
+  const candFile = normalizeBaseFilename(candidate.fileName);
+  const candTitle = normalizeDupText(candidate.title);
+  const candArtist = normalizeDupText(candidate.artist);
+  const candSize = Number(candidate.size) || 0;
+  const candDur = Number(candidate.duration) || 0;
+
+  return list.find((t) => {
+    const tFile = normalizeBaseFilename(t.fileName);
+    const tSize = Number(t.size) || 0;
+    const tTitle = normalizeDupText(t.title);
+    const tArtist = normalizeDupText(t.artist);
+    const tDur = Number(t.duration) || 0;
+
+    // 1. Exact same normalized file name and file size
+    if (candFile && tFile === candFile && candSize > 0 && tSize === candSize) return true;
+    // 2. Exact same normalized file name (ignoring iOS/Windows " (1)" copy suffix) & close duration
+    if (candFile && tFile === candFile && (candDur <= 0 || tDur <= 0 || Math.abs(candDur - tDur) <= 2)) return true;
+    // 3. Same normalized title + artist + close duration
+    if (
+      candTitle &&
+      tTitle === candTitle &&
+      tArtist === candArtist &&
+      candDur > 0 &&
+      tDur > 0 &&
+      Math.abs(candDur - tDur) <= 2
+    ) {
+      return true;
+    }
+    return false;
+  }) || null;
+}
+
+async function deduplicateExistingTracks() {
+  const kept = [];
+  const toDeleteIds = [];
+  const toUpdate = new Set();
+
+  for (const track of tracks) {
+    const match = findMatchingExistingTrack(kept, track);
+    if (!match) {
+      kept.push(track);
+      continue;
+    }
+    // Merge useful metadata/state from duplicate into the kept copy before removing
+    let changed = false;
+    if (track.isFavorite && !match.isFavorite) {
+      match.isFavorite = true;
+      changed = true;
+    }
+    if (track.lyricsText && !match.lyricsText) {
+      match.lyricsText = track.lyricsText;
+      changed = true;
+    }
+    if (track.coverDataUrl && !match.coverDataUrl) {
+      match.coverDataUrl = track.coverDataUrl;
+      changed = true;
+    }
+    if (changed) toUpdate.add(match);
+    toDeleteIds.push(track.id);
+  }
+
+  if (toDeleteIds.length === 0) return 0;
+
+  for (const item of toUpdate) {
+    await putTrackToDB(item);
+  }
+  for (const id of toDeleteIds) {
+    await deleteTrackFromDB(id);
+  }
+  tracks = await getAllTracks();
+  return toDeleteIds.length;
+}
+
 fileInputEl.addEventListener('change', async (e) => {
   const files = Array.from(e.target.files || []);
   if (files.length === 0) return;
@@ -1282,6 +1370,7 @@ fileInputEl.addEventListener('change', async (e) => {
 
   showToast(`Đang nhập ${files.length} tệp...`);
   let addedAudio = 0;
+  let skippedDup = 0;
   let matchedLrc = 0;
 
   const lrcMap = new Map();
@@ -1289,6 +1378,8 @@ fileInputEl.addEventListener('change', async (e) => {
     const base = lf.name.replace(/\.[^/.]+$/, '').trim().toLowerCase();
     lrcMap.set(base, await lf.text());
   }
+
+  const knownTracks = [...tracks];
 
   for (const file of audioFiles) {
     try {
@@ -1302,7 +1393,7 @@ fileInputEl.addEventListener('change', async (e) => {
       const base = file.name.replace(/\.[^/.]+$/, '').trim().toLowerCase();
       const matchedLyrics = lrcMap.get(base) || meta.lyricsText || null;
 
-      await addTrackToDB({
+      const candidate = {
         title: meta.title,
         artist: meta.artist,
         album: meta.album,
@@ -1316,7 +1407,28 @@ fileInputEl.addEventListener('change', async (e) => {
         addedAt: Date.now(),
         metaV3: true,
         blob
-      });
+      };
+
+      const existing = findMatchingExistingTrack(knownTracks, candidate);
+      if (existing) {
+        skippedDup++;
+        let updatedExisting = false;
+        if (matchedLyrics && !existing.lyricsText) {
+          existing.lyricsText = matchedLyrics;
+          updatedExisting = true;
+        }
+        if (meta.coverDataUrl && !existing.coverDataUrl) {
+          existing.coverDataUrl = meta.coverDataUrl;
+          updatedExisting = true;
+        }
+        if (updatedExisting && existing.id != null) {
+          await putTrackToDB(existing);
+        }
+        continue;
+      }
+
+      const newId = await addTrackToDB(candidate);
+      knownTracks.push({ ...candidate, id: newId });
       addedAudio++;
     } catch (err) {
       console.error('Failed to import file:', file.name, err);
@@ -1345,7 +1457,15 @@ fileInputEl.addEventListener('change', async (e) => {
   if (currentIndex >= 0 && tracks[currentIndex]) {
     renderLyricsForTrack(tracks[currentIndex]);
   }
-  showToast(`Đã thêm ${addedAudio} bài${matchedLrc ? ` • ${matchedLrc} lời .lrc` : ''}`);
+  if (addedAudio === 0 && skippedDup > 0 && matchedLrc === 0) {
+    showToast(`Bỏ qua ${skippedDup} bài đã có sẵn`);
+  } else {
+    const parts = [];
+    if (addedAudio > 0) parts.push(`Đã thêm ${addedAudio} bài`);
+    if (skippedDup > 0) parts.push(`bỏ qua ${skippedDup} trùng`);
+    if (matchedLrc > 0) parts.push(`${matchedLrc} lời .lrc`);
+    showToast(parts.join(' • ') || 'Đã cập nhật thư viện');
+  }
 });
 
 async function attachLyricsToTrack(track, file) {
@@ -1980,7 +2100,7 @@ function updateNetworkBadge() {
   const pill = document.getElementById('network-status');
   const label = document.getElementById('network-label');
   pill.classList.toggle('is-offline', !navigator.onLine);
-  label.textContent = 'v11';
+  label.textContent = 'v12';
 }
 
 window.addEventListener('online', updateNetworkBadge);
@@ -2027,8 +2147,12 @@ async function init() {
   updateNetworkBadge();
 
   tracks = await getAllTracks();
+  const removedDups = await deduplicateExistingTracks();
   if (isShuffle) refillShuffleBag();
   renderLibrary();
+  if (removedDups > 0) {
+    showToast(`Đã tự gộp ${removedDups} bài bị trùng`);
+  }
 
   // Restore last played track ready in Mini Player without auto-playing
   const lastId = parseInt(localStorage.getItem('norxfa_last_track_id') || '', 10);
