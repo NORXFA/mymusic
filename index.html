@@ -26,6 +26,12 @@
           </div>
         </div>
         <div class="header-badges">
+          <button type="button" class="btn-stage" id="open-stage-btn" title="Chế độ Stage Ambient">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 6h16v12H4V6zm2 2v8h12V8H6zm2 2h3v4H8v-4zm5 0h3v1.5h-3V10zm0 2.5h3V14h-3v-1.5z"/>
+            </svg>
+            <span>Stage</span>
+          </button>
           <button type="button" class="btn-wrapped" id="open-wrapped-btn" title="Thống kê nghe nhạc">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M5 9.2h3V19H5V9.2zM10.6 5h2.8v14h-2.8V5zm5.6 8H19v6h-2.8v-6z"/>
@@ -34,7 +40,7 @@
           </button>
           <div class="status-pill" id="network-status" title="Trạng thái offline">
             <span class="status-dot"></span>
-            <span id="network-label">v13</span>
+            <span id="network-label">v14</span>
           </div>
         </div>
       </div>
@@ -358,6 +364,169 @@
       <button type="button" class="btn-sheet-done" id="btn-sheet-done">Đã hiểu</button>
     </div>
   </div>
+
+
+  <!-- V14: Stage / Ambient Desktop & Mobile Mode -->
+  <section class="stage-modal hidden mode-classic" id="stage-modal" aria-hidden="true">
+    <div class="stage-backdrop" aria-hidden="true">
+      <img class="stage-bg-img" id="stage-bg-img" src="./icon-512.png" alt="" />
+      <div class="stage-bg-tint"></div>
+      <div class="stage-bg-vignette"></div>
+    </div>
+
+    <!-- Floating Frosted Top Pill Bar -->
+    <div class="stage-topbar">
+      <div class="stage-pill stage-top-pill">
+        <button type="button" class="st-icon-btn" id="st-close-btn" title="Quay lại thư viện" aria-label="Đóng Stage">
+          <svg viewBox="0 0 24 24"><path d="M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z"/></svg>
+        </button>
+        <button type="button" class="st-icon-btn st-hide-sm" id="st-top-prev" title="Bài trước" aria-label="Bài trước">
+          <svg viewBox="0 0 24 24"><path d="M11 18V6l-8.5 6 8.5 6zm.5-6l8.5 6V6l-8.5 6z"/></svg>
+        </button>
+        <button type="button" class="st-icon-btn st-hide-sm" id="st-top-next" title="Bài sau" aria-label="Bài sau">
+          <svg viewBox="0 0 24 24"><path d="M4 18l8.5-6L4 6v12zm9-12v12l8.5-6L13 6z"/></svg>
+        </button>
+
+        <div class="st-search-wrap">
+          <svg class="st-search-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M10.5 3a7.5 7.5 0 1 0 4.74 13.31l4.72 4.72 1.41-1.41-4.72-4.72A7.5 7.5 0 0 0 10.5 3zm0 2a5.5 5.5 0 1 1 0 11 5.5 5.5 0 0 1 0-11z"/>
+          </svg>
+          <input type="search" id="st-search-input" class="st-search-input" placeholder="Tìm nhanh bài hát..." autocomplete="off" />
+          <div class="st-search-results hidden" id="st-search-results"></div>
+        </div>
+
+        <button type="button" class="st-icon-btn" id="st-lyrics-btn" title="Bật/tắt Lyrics Focus" aria-label="Lyrics Focus">
+          <svg viewBox="0 0 24 24"><path d="M4 5h16v2H4V5zm0 4h11v2H4V9zm0 4h16v2H4v-2zm0 4h9v2H4v-2z"/></svg>
+        </button>
+        <button type="button" class="st-icon-btn" id="st-vinyl-btn" title="Đĩa than xoay" aria-label="Đĩa than">
+          <svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm0 13a3 3 0 1 1 3-3 3 3 0 0 1-3 3zm0-4.2a1.2 1.2 0 1 0 1.2 1.2A1.2 1.2 0 0 0 12 10.8z"/></svg>
+        </button>
+        <button type="button" class="st-icon-btn" id="st-style-btn" title="Tùy chỉnh giao diện" aria-label="Tùy chỉnh">
+          <svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 0 0 0 18c.83 0 1.5-.67 1.5-1.5 0-.39-.15-.74-.39-1.01-.23-.26-.38-.61-.38-.99 0-.83.67-1.5 1.5-1.5H16a5 5 0 0 0 5-5c0-4.42-4.03-8-9-8zm-5.5 9a1.5 1.5 0 1 1 1.5-1.5A1.5 1.5 0 0 1 6.5 12zm3-4A1.5 1.5 0 1 1 11 6.5 1.5 1.5 0 0 1 9.5 8zm5 0A1.5 1.5 0 1 1 16 6.5 1.5 1.5 0 0 1 14.5 8zm3 4a1.5 1.5 0 1 1 1.5-1.5A1.5 1.5 0 0 1 17.5 12z"/></svg>
+        </button>
+        <label for="file-input" class="st-icon-btn" title="Thêm nhạc" aria-label="Thêm nhạc">
+          <svg viewBox="0 0 24 24"><path d="M11 11V4h2v7h7v2h-7v7h-2v-7H4v-2h7z"/></svg>
+        </label>
+      </div>
+
+      <!-- Frosted Style / Layout / Theme Popover -->
+      <div class="stage-popover hidden" id="stage-popover">
+        <div class="sp-section">
+          <div class="sp-label">KIỂU HIỂN THỊ</div>
+          <button type="button" class="sp-option active" data-style="classic">
+            <strong>Classic</strong>
+            <span>Bìa trượt 3D &amp; đồng hồ</span>
+          </button>
+          <button type="button" class="sp-option" data-style="lyrics">
+            <strong>Lyrics Focus</strong>
+            <span>Bìa bên trái, lời siêu to</span>
+          </button>
+          <button type="button" class="sp-option" data-style="balanced">
+            <strong>Stage</strong>
+            <span>Cân đối bìa &amp; lời hát</span>
+          </button>
+        </div>
+
+        <div class="sp-section">
+          <div class="sp-label">MÀU NỀN</div>
+          <div class="sp-swatches" id="sp-swatches">
+            <button type="button" class="sp-swatch active" data-theme="auto" title="Tự động theo bìa">A</button>
+            <button type="button" class="sp-swatch" data-theme="sunset" style="--sw:#ff7a18" title="Sunset"></button>
+            <button type="button" class="sp-swatch" data-theme="ocean" style="--sw:#0ea5e9" title="Ocean"></button>
+            <button type="button" class="sp-swatch" data-theme="violet" style="--sw:#8b5cf6" title="Violet"></button>
+            <button type="button" class="sp-swatch" data-theme="emerald" style="--sw:#10b981" title="Emerald"></button>
+            <button type="button" class="sp-swatch" data-theme="crimson" style="--sw:#e11d48" title="Crimson"></button>
+            <button type="button" class="sp-swatch" data-theme="obsidian" style="--sw:#1e293b" title="Obsidian"></button>
+          </div>
+          <label class="sp-toggle-row">
+            <span>Hiện ảnh bìa mờ làm nền</span>
+            <input type="checkbox" id="st-bg-toggle" checked />
+          </label>
+        </div>
+      </div>
+    </div>
+
+    <!-- Main Stage Content -->
+    <div class="stage-center">
+      <!-- Glass Clock -->
+      <div class="stage-clock" id="stage-clock">
+        <div class="sc-date" id="sc-date">CN, 27 THG 12</div>
+        <div class="sc-time" id="sc-time">18:50</div>
+      </div>
+
+      <!-- Classic 3D Coverflow / Carousel -->
+      <div class="stage-carousel-wrap" id="stage-carousel-wrap">
+        <div class="stage-carousel" id="stage-carousel"></div>
+        <p class="stage-hint st-hide-sm">Vuốt ngang, lăn chuột hoặc bấm mũi tên ← → để đổi bài</p>
+      </div>
+
+      <!-- Lyrics Focus / Balanced Layout -->
+      <div class="stage-focus-layout" id="stage-focus-layout">
+        <div class="sf-art-col">
+          <div class="sf-art-card" id="sf-art-card">
+            <img id="sf-art-img" src="./icon-512.png" alt="Album Art" />
+            <div class="sf-vinyl-disc" aria-hidden="true"></div>
+            <div class="sf-art-overlay">
+              <div class="sf-title" id="sf-title">Chưa phát bài nào</div>
+              <div class="sf-artist" id="sf-artist">Chọn bài hát để bắt đầu</div>
+            </div>
+          </div>
+        </div>
+        <div class="sf-lyrics-col">
+          <div class="sf-lyrics-scroll" id="sf-lyrics-scroll"></div>
+          <div class="sf-lyrics-empty hidden" id="sf-lyrics-empty">
+            <p>Bài này chưa có lời bài hát</p>
+            <label for="lrc-single-input" class="sf-add-lrc-btn">+ Thêm file .lrc</label>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Floating Frosted Bottom Player Pill -->
+    <div class="stage-bottombar">
+      <div class="stage-pill stage-player-pill">
+        <div class="st-controls-left">
+          <button type="button" class="st-icon-btn st-sub-btn" id="st-shuffle-btn" aria-label="Ngẫu nhiên">
+            <svg viewBox="0 0 24 24"><path d="M17 3h4v4h-2V5.41l-4.29 4.3-1.42-1.42L17.59 4H17V3zM3 6h4.59l9.7 9.71-1.42 1.42L6.17 8H3V6zm14 10h.59l-3.3-3.29 1.42-1.42 4.29 4.3V14h2v4h-4v-2zM3 16h3.17l3.3-3.29 1.42 1.42L7 18H3v-2z"/></svg>
+          </button>
+          <button type="button" class="st-icon-btn" id="st-prev-btn" aria-label="Bài trước">
+            <svg viewBox="0 0 24 24"><path d="M6 6h2v12H6V6zm3.5 6l8.5 6V6l-8.5 6z"/></svg>
+          </button>
+          <button type="button" class="st-play-btn" id="st-play-btn" aria-label="Phát hoặc tạm dừng">
+            <svg class="icon-play play-triangle" viewBox="0 0 24 24"><path d="M7.5 5.25v13.5L19 12 7.5 5.25z"/></svg>
+            <svg class="icon-pause hidden" viewBox="0 0 24 24"><path d="M6.5 5h3.5v14H6.5V5zm7.5 0h3.5v14H14V5z"/></svg>
+          </button>
+          <button type="button" class="st-icon-btn" id="st-next-btn" aria-label="Bài tiếp theo">
+            <svg viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zm10-12v12h2V6h-2z"/></svg>
+          </button>
+          <button type="button" class="st-icon-btn st-sub-btn st-hide-sm" id="st-repeat-btn" aria-label="Lặp lại">
+            <svg viewBox="0 0 24 24"><path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z"/></svg>
+            <span class="st-repeat-badge hidden" id="st-repeat-badge">1</span>
+          </button>
+        </div>
+
+        <div class="st-track-bar">
+          <img class="st-thumb" id="st-thumb" src="./icon-192.png" alt="" />
+          <div class="st-meta-seek">
+            <div class="st-meta-top">
+              <div class="st-meta-names">
+                <span class="st-title" id="st-title">Chưa phát bài nào</span>
+                <span class="st-artist" id="st-artist">Chọn bài để nghe</span>
+              </div>
+              <span class="st-times"><span id="st-cur-time">0:00</span> / <span id="st-dur-time">0:00</span></span>
+            </div>
+            <input type="range" id="st-seek" class="st-seek" min="0" max="100" value="0" step="0.1" />
+          </div>
+        </div>
+
+        <div class="st-controls-right">
+          <button type="button" class="st-icon-btn" id="st-fav-btn" aria-label="Yêu thích">
+            <svg viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
+          </button>
+        </div>
+      </div>
+    </div>
+  </section>
 
   <!-- Toast Notification -->
   <div class="toast hidden" id="toast"></div>
